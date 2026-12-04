@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# safe-trash PATH...  Move files or directories to the trash (recoverable) and log it. Never uses rm.
+#   SAFE_TRASH_DIR  destination (default: ~/.Trash on macOS, ~/.local/share/Trash/files elsewhere)
+#   SAFE_TRASH_LOG  log file (default: <parent of SAFE_TRASH_DIR>/safe-trash.log;
+#                   on macOS with the default destination that is ~/safe-trash.log)
+# Symlinks are moved as links (the target is never touched). Refuses "/", "." , ".." and $HOME.
+# On Linux a freedesktop .trashinfo file is written next to each item when the destination is a Trash "files" folder.
+set -u
+unset CDPATH  # a CDPATH entry would make "cd -- dir" print or change the resolved directory
+if [ -n "${SAFE_TRASH_DIR:-}" ]; then DEST="$SAFE_TRASH_DIR"
+elif [ "$(uname)" = "Darwin" ]; then DEST="$HOME/.Trash"
+else DEST="$HOME/.local/share/Trash/files"; fi
+LOG="${SAFE_TRASH_LOG:-$(dirname -- "$DEST")/safe-trash.log}"
+[ $# -eq 0 ] && { echo "usage: safe-trash [--] <path>..." >&2; exit 2; }
+[ "$1" = "--" ] && shift
+mkdir -p -- "$DEST" || exit 1
+HOME_REAL=$(cd -- "$HOME" && pwd -P)
+fails=0; n=0
+for p in "$@"; do
+  # strip trailing slashes ("dir///" -> "dir"); an all-slash path becomes empty
+  q="$p"; while [ "${q%/}" != "$q" ]; do q="${q%/}"; done
+  base=$(basename -- "$q")
+  if [ -z "$q" ] || [ "$base" = "." ] || [ "$base" = ".." ] || [ "$base" = "/" ]; then
+    echo "safe-trash: refusing '$p'" >&2; fails=$((fails+1)); continue
+  fi
+  if [ ! -e "$q" ] && [ ! -L "$q" ]; then echo "safe-trash: not found: $p" >&2; fails=$((fails+1)); continue; fi
+  dir=$(cd -- "$(dirname -- "$q")" && pwd -P) || { fails=$((fails+1)); continue; }
+  abs="$dir/$base"
+  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ]; then
+    echo "safe-trash: refusing to trash $abs" >&2; fails=$((fails+1)); continue
+  fi
+  n=$((n+1))
+  name="$(date +%Y%m%d-%H%M%S)-$$-$n-$base"
+  if mv -n -- "$abs" "$DEST/$name"; then
+    la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; ln_=${DEST//$'\n'/\\n}/${name//$'\n'/\\n}
+    printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$la" "$ln_" >> "$LOG"
+    if [ "$(uname)" != "Darwin" ] && [ "$(basename -- "$DEST")" = "files" ]; then
+      info="$(dirname -- "$DEST")/info"; mkdir -p -- "$info"
+      printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' "$abs" "$(date +%Y-%m-%dT%H:%M:%S)" > "$info/$name.trashinfo"
+    fi
+    echo "trashed: $abs"
+  else
+    echo "safe-trash: could not move $abs" >&2; fails=$((fails+1))
+  fi
+done
+[ $fails -eq 0 ] || { echo "safe-trash: $fails not moved" >&2; exit 1; }

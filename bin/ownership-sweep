@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""ownership-sweep: track what automated workers create and propose stale disposable paths for cleanup.
+
+  ownership-sweep register <project_dir> <path> --owner ID --kind disposable|deliverable [--note TEXT]
+  ownership-sweep sweep <project_dir> [--days 7] [--json OUT]
+  ownership-sweep sweep <project_dir> --apply --only-list LIST.json
+
+Each worker records what it creates in <project_dir>/.ledger/ownership.jsonl. 'sweep' only PROPOSES
+disposable entries older than --days. Applying requires an explicit reviewed list and moves items
+through safe-trash (never rm). Deliverables are never proposed.
+"""
+import argparse, json, os, subprocess, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+def ledger(project):
+    return Path(project) / ".ledger" / "ownership.jsonl"
+
+def read_entries(project):
+    f = ledger(project)
+    if not f.exists():
+        return []
+    return [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
+
+def register(a):
+    p = ledger(a.project)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    entry = {"ts": time.time(), "path": os.path.abspath(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or ""}
+    with p.open("a") as fh:
+        fh.write(json.dumps(entry) + "\n")
+    print("registered", entry["path"])
+
+def sweep(a):
+    root = os.path.realpath(a.project)
+    cutoff = time.time() - a.days * 86400
+    proposals = []
+    for e in read_entries(a.project):
+        path = os.path.join(os.path.realpath(os.path.dirname(e["path"])), os.path.basename(e["path"]))  # keep a symlink as the link itself
+        if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
+            continue
+        if not path.startswith(root + os.sep):
+            continue  # never propose anything outside the project
+        proposals.append({"path": path, "owner": e["owner"], "note": e["note"]})
+    if a.apply:
+        if not a.only_list:
+            sys.exit("--apply needs --only-list with a reviewed list")
+        allowed = {x["path"] for x in json.loads(Path(a.only_list).read_text())}
+        todo = [x["path"] for x in proposals if x["path"] in allowed]
+        for path in todo:
+            subprocess.run([str(HERE / "safe-trash"), path], check=True)
+        print(f"applied {len(todo)} of {len(proposals)} proposals")
+        return
+    out = json.dumps(proposals, indent=2)
+    if a.json:
+        Path(a.json).write_text(out)
+    else:
+        print(out)
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("register")
+    r.add_argument("project"); r.add_argument("path")
+    r.add_argument("--owner", required=True); r.add_argument("--kind", choices=["disposable", "deliverable"], required=True)
+    r.add_argument("--note")
+    r.set_defaults(fn=register)
+    s = sub.add_parser("sweep")
+    s.add_argument("project"); s.add_argument("--days", type=float, default=7)
+    s.add_argument("--json"); s.add_argument("--apply", action="store_true"); s.add_argument("--only-list")
+    s.set_defaults(fn=sweep)
+    a = ap.parse_args()
+    a.fn(a)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,124 @@
+import json, os, subprocess, tempfile, time, unittest
+from pathlib import Path
+
+BIN = Path(__file__).resolve().parent.parent / "bin"
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.env = dict(os.environ, SAFE_TRASH_DIR=str(self.tmp / "trash" / "files"))
+
+    def run_cmd(self, *args):
+        return subprocess.run([str(a) for a in args], env=self.env, capture_output=True, text=True)
+
+class SafeTrash(Base):
+    def test_moves_file_and_logs(self):
+        f = self.tmp / "a.txt"; f.write_text("x")
+        r = self.run_cmd(BIN / "safe-trash", f)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(f.exists())
+        self.assertEqual(len(list((self.tmp / "trash" / "files").iterdir())), 1)
+        self.assertTrue((self.tmp / "trash" / "safe-trash.log").read_text().strip())
+
+    def test_symlink_target_untouched(self):
+        target = self.tmp / "t.txt"; target.write_text("keep")
+        link = self.tmp / "l"; link.symlink_to(target)
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", link).returncode, 0)
+        self.assertTrue(target.exists())
+
+    def test_missing_path_fails(self):
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", self.tmp / "nope").returncode, 1)
+
+    def test_rejects_root_path(self):
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", "/").returncode, 1)
+
+class Hostile(Base):
+    def cwd_run(self, cwd, *args):
+        return subprocess.run([str(BIN / "safe-trash"), *args], cwd=cwd, env=self.env, capture_output=True, text=True)
+
+    def test_dash_name_moves_only_that_file(self):
+        work = self.tmp / "work"; work.mkdir()
+        (work / "-raro").write_text("x"); (work / "other").write_text("y")
+        r = self.cwd_run(work, "./-raro")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(work.exists()); self.assertTrue((work / "other").exists()); self.assertFalse((work / "-raro").exists())
+
+    def test_bare_dash_never_moves_cwd(self):
+        work = self.tmp / "work"; work.mkdir(); (work / "keep").write_text("y")
+        r = self.cwd_run(work, "-")
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue((work / "keep").exists())
+
+    def test_dash_prefixed_existing_file_after_double_dash(self):
+        work = self.tmp / "work"; work.mkdir(); (work / "-x").write_text("y")
+        r = self.cwd_run(work, "--", "-x")
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((work / "-x").exists())
+
+    def test_trailing_slash_directory(self):
+        d = self.tmp / "dir"; d.mkdir(); (d / "f").write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", str(d) + "/").returncode, 0)
+        self.assertFalse(d.exists())
+
+    def test_home_with_trailing_slash_refused(self):
+        home = self.tmp / "home"; home.mkdir()
+        env = dict(self.env, HOME=str(home))
+        r = subprocess.run([str(BIN / "safe-trash"), str(home) + "//"], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1); self.assertTrue(home.exists())
+
+    def test_dot_dotdot_and_empty_refused(self):
+        work = self.tmp / "work"; work.mkdir(); (work / "keep").write_text("y")
+        for arg in (".", "..", "./", ""):
+            self.assertEqual(self.cwd_run(work, arg).returncode, 1, arg)
+        self.assertTrue((work / "keep").exists())
+
+class Log(Base):
+    def test_newline_in_name_stays_one_log_line(self):
+        f = self.tmp / "a\nb"; f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
+        self.assertEqual(len(lines), 1); self.assertIn("a\\nb", lines[0])
+
+    def test_cdpath_does_not_change_resolution(self):
+        work = self.tmp / "work"; work.mkdir(); (work / "sub").mkdir(); (work / "sub" / "f").write_text("x")
+        other = self.tmp / "other"; (other / "sub").mkdir(parents=True)
+        env = dict(self.env, CDPATH=str(other))
+        r = subprocess.run([str(BIN / "safe-trash"), "sub/f"], cwd=work, env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((work / "sub" / "f").exists())
+        self.assertNotIn(str(other), r.stdout)
+
+class Sweep(Base):
+    def test_symlink_moved_not_target(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        outside = self.tmp / "outside.txt"; outside.write_text("keep")
+        link = proj / "link"; link.symlink_to(outside)
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, link, "--owner", "w", "--kind", "disposable")
+        lines = (proj / ".ledger" / "ownership.jsonl").read_text().splitlines()
+        e = json.loads(lines[0]); e["ts"] = time.time() - 30 * 86400
+        (proj / ".ledger" / "ownership.jsonl").write_text(json.dumps(e) + "\n")
+        out = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7")
+        lst = self.tmp / "l.json"; lst.write_text(out.stdout)
+        self.assertEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7", "--apply", "--only-list", lst).returncode, 0)
+        self.assertFalse(link.is_symlink()); self.assertTrue(outside.exists())
+
+    def test_register_propose_apply(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        keep = proj / "report.md"; keep.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, old, "--owner", "w1", "--kind", "disposable")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, keep, "--owner", "w1", "--kind", "deliverable")
+        lines = (proj / ".ledger" / "ownership.jsonl").read_text().splitlines()
+        e = json.loads(lines[0]); e["ts"] = time.time() - 30 * 86400
+        (proj / ".ledger" / "ownership.jsonl").write_text(json.dumps(e) + "\n" + lines[1] + "\n")
+        out = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7")
+        props = json.loads(out.stdout)
+        self.assertEqual([Path(p["path"]).name for p in props], ["scratch.txt"])
+        lst = self.tmp / "list.json"; lst.write_text(out.stdout)
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(old.exists()); self.assertTrue(keep.exists())
+
+    def test_apply_requires_list(self):
+        self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
+
+if __name__ == "__main__":
+    unittest.main()
