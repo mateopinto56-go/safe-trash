@@ -36,7 +36,8 @@ for p in "$@"; do
     printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$la" "$ln_" >> "$LOG"
     if [ "$(uname)" != "Darwin" ] && [ "$(basename -- "$DEST")" = "files" ]; then
       info="$(dirname -- "$DEST")/info"; mkdir -p -- "$info"
-      printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' "$abs" "$(date +%Y-%m-%dT%H:%M:%S)" > "$info/$name.trashinfo"
+      enc=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe="/"))' "$abs")
+      printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' "$enc" "$(date +%Y-%m-%dT%H:%M:%S)" > "$info/$name.trashinfo"
     fi
     echo "trashed: $abs"
   else

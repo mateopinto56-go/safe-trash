@@ -1,4 +1,4 @@
-import json, os, subprocess, tempfile, time, unittest
+import json, os, platform, subprocess, tempfile, time, unittest, urllib.parse
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -31,6 +31,16 @@ class SafeTrash(Base):
 
     def test_rejects_root_path(self):
         self.assertEqual(self.run_cmd(BIN / "safe-trash", "/").returncode, 1)
+
+    @unittest.skipIf(platform.system() == "Darwin", ".trashinfo is only written on Linux")
+    def test_trashinfo_path_is_percent_encoded(self):
+        f = self.tmp / "50% off #1.txt"; f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        info = next((self.tmp / "trash" / "info").glob("*.trashinfo")).read_text()
+        line = next(l for l in info.splitlines() if l.startswith("Path="))
+        self.assertNotIn(" ", line)
+        self.assertIn("%25", line)
+        self.assertEqual(urllib.parse.unquote(line[5:]), str(f.resolve()))
 
 class Hostile(Base):
     def cwd_run(self, cwd, *args):
