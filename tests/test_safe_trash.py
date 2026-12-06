@@ -9,7 +9,7 @@ class Base(unittest.TestCase):
         self.env = dict(os.environ, SAFE_TRASH_DIR=str(self.tmp / "trash" / "files"))
 
     def run_cmd(self, *args):
-        return subprocess.run([str(a) for a in args], env=self.env, capture_output=True, text=True)
+        return subprocess.run([str(a) for a in args], env=self.env, capture_output=True, text=True, errors="surrogateescape")
 
 class SafeTrash(Base):
     def test_moves_file_and_logs(self):
@@ -51,7 +51,7 @@ class SafeTrash(Base):
 
 class Hostile(Base):
     def cwd_run(self, cwd, *args):
-        return subprocess.run([str(BIN / "safe-trash"), *args], cwd=cwd, env=self.env, capture_output=True, text=True)
+        return subprocess.run([str(BIN / "safe-trash"), *args], cwd=cwd, env=self.env, capture_output=True, text=True, errors="surrogateescape")
 
     def test_dash_name_moves_only_that_file(self):
         work = self.tmp / "work"; work.mkdir()
@@ -79,7 +79,7 @@ class Hostile(Base):
     def test_home_with_trailing_slash_refused(self):
         home = self.tmp / "home"; home.mkdir()
         env = dict(self.env, HOME=str(home))
-        r = subprocess.run([str(BIN / "safe-trash"), str(home) + "//"], env=env, capture_output=True, text=True)
+        r = subprocess.run([str(BIN / "safe-trash"), str(home) + "//"], env=env, capture_output=True, text=True, errors="surrogateescape")
         self.assertEqual(r.returncode, 1); self.assertTrue(home.exists())
 
     def test_dot_dotdot_and_empty_refused(self):
@@ -99,7 +99,7 @@ class Log(Base):
         work = self.tmp / "work"; work.mkdir(); (work / "sub").mkdir(); (work / "sub" / "f").write_text("x")
         other = self.tmp / "other"; (other / "sub").mkdir(parents=True)
         env = dict(self.env, CDPATH=str(other))
-        r = subprocess.run([str(BIN / "safe-trash"), "sub/f"], cwd=work, env=env, capture_output=True, text=True)
+        r = subprocess.run([str(BIN / "safe-trash"), "sub/f"], cwd=work, env=env, capture_output=True, text=True, errors="surrogateescape")
         self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((work / "sub" / "f").exists())
         self.assertNotIn(str(other), r.stdout)
 
