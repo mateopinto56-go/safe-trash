@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>safe-trash: recoverable deletion for scripts</title>
+<meta name="description" content="Move files to the trash instead of deleting them, and clean up only what a worker created. Bash and Python standard library.">
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fbfbf8; --muted: #5f5f5a; --code: #efeee8; --accent: #8a3b12; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #ecebe6; --bg: #151514; --muted: #a3a29b; --code: #232321; --accent: #e59a6a; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 42rem; margin: 0 auto; padding: 3.5rem 1.25rem 4rem; }
+  h1 { font-size: 2.4rem; line-height: 1.1; margin: 0 0 .5rem; letter-spacing: -.02em; }
+  h2 { font-size: 1.15rem; margin: 2.5rem 0 .5rem; }
+  .lede { color: var(--muted); font-size: 1.15rem; margin: 0 0 2rem; }
+  pre, code { font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--code); padding: 1rem; overflow-x: auto; border-radius: 6px; }
+  code { background: var(--code); padding: .1em .3em; border-radius: 4px; }
+  pre code { background: none; padding: 0; }
+  a { color: var(--accent); }
+  ul { padding-left: 1.2rem; }
+  footer { margin-top: 3rem; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>safe-trash</h1>
+  <p class="lede">Recoverable deletion for scripts and automated workers. Files go to the trash, never to <code>rm</code>, and cleanup only touches what a worker created.</p>
+
+  <h2>Install</h2>
+  <pre><code>git clone https://github.com/mateopinto56-go/safe-trash
+cd safe-trash &amp;&amp; chmod +x bin/*
+export PATH="$PWD/bin:$PATH"</code></pre>
+  <p>Requires bash and Python 3.8+ (standard library only). Works on macOS and Linux.</p>
+
+  <h2>Move to the trash</h2>
+  <pre><code>safe-trash build/ old.log</code></pre>
+  <ul>
+    <li>Unique names in the trash, so nothing is overwritten.</li>
+    <li>One log line per item, plus a <code>.trashinfo</code> file on Linux so desktop trash tools can restore it.</li>
+    <li>Refuses <code>/</code>, <code>.</code>, <code>..</code>, empty names and your home folder, also with trailing slashes.</li>
+    <li>Symlinks are moved as links; names starting with <code>-</code> are handled safely.</li>
+  </ul>
+
+  <h2>Clean up only what you own</h2>
+  <pre><code>ownership-sweep register ./myproject ./myproject/tmp --owner worker-1 --kind disposable
+ownership-sweep sweep ./myproject --days 7 --json proposals.json
+ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json</code></pre>
+  <p>Workers register what they create as <code>disposable</code> or <code>deliverable</code>. The sweep only proposes old disposable paths inside the project; applying needs the reviewed list and still goes through <code>safe-trash</code>.</p>
+
+  <footer>MIT licensed · <a href="https://github.com/mateopinto56-go/safe-trash">Source on GitHub</a></footer>
+</main>
+</body>
+</html>

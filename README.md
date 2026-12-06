@@ -7,6 +7,8 @@ Recoverable deletion for scripts and automated workers, plus a small ownership l
 - `bin/safe-trash`: moves files or directories to the trash instead of deleting them. Unique names, a log line per item (default log: `~/safe-trash.log` on macOS, `~/.local/share/Trash/safe-trash.log` on Linux), a `.trashinfo` file on Linux, symlinks moved as links, refuses `/`, `.`, `..`, empty names and `$HOME` (also with trailing slashes). Names starting with `-` are handled safely.
 - `bin/ownership-sweep`: workers register what they create (`disposable` or `deliverable`). The sweep only *proposes* old disposable paths inside the project; applying needs an explicit reviewed list and goes through `safe-trash`.
 
+Docs site: <https://mateopinto56-go.github.io/safe-trash/>
+
 ## Install
 
 ```sh
