@@ -42,6 +42,13 @@ class SafeTrash(Base):
         self.assertIn("%25", line)
         self.assertEqual(urllib.parse.unquote(line[5:]), str(f.resolve()))
 
+    @unittest.skipIf(platform.system() == "Darwin", ".trashinfo is only written on Linux")
+    def test_trashinfo_encodes_non_utf8_bytes(self):
+        f = self.tmp / os.fsdecode(b"bad\xff.txt"); f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        info = next((self.tmp / "trash" / "info").glob("*.trashinfo")).read_text(errors="replace")
+        self.assertIn("bad%FF.txt", info)
+
 class Hostile(Base):
     def cwd_run(self, cwd, *args):
         return subprocess.run([str(BIN / "safe-trash"), *args], cwd=cwd, env=self.env, capture_output=True, text=True)
