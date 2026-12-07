@@ -4,7 +4,7 @@ Thanks for your interest in improving safe-trash. Small, focused changes are the
 
 ## Requirements
 
-- Python 3.10 or newer (CI uses 3.12)
+- Python 3.10 or newer
 - Bash
 
 ## Setup
