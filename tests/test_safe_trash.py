@@ -137,5 +137,35 @@ class Sweep(Base):
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
+    def test_corrupt_ledger_line_is_skipped(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, old, "--owner", "w", "--kind", "disposable")
+        lines = (proj / ".ledger" / "ownership.jsonl").read_text().splitlines()
+        e = json.loads(lines[0]); e["ts"] = time.time() - 30 * 86400
+        (proj / ".ledger" / "ownership.jsonl").write_text(json.dumps(e) + "\n{truncated\n" + json.dumps({"path": str(old)}) + "\n")
+        out = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual([Path(p["path"]).name for p in json.loads(out.stdout)], ["scratch.txt"])
+        self.assertIn("skipping ledger line 2", out.stderr)
+        self.assertIn("skipping ledger line 3", out.stderr)
+
+    def test_apply_refuses_skipped_ledger_lines(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, old, "--owner", "w", "--kind", "disposable")
+        lines = (proj / ".ledger" / "ownership.jsonl").read_text().splitlines()
+        e = json.loads(lines[0]); e["ts"] = time.time() - 30 * 86400
+        (proj / ".ledger" / "ownership.jsonl").write_text(json.dumps(e) + "\n{truncated\n")
+        out = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7")
+        lst = self.tmp / "l.json"; lst.write_text(out.stdout)
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7", "--apply", "--only-list", lst)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertTrue(old.exists())
+        self.assertIn("--allow-degraded-ledger", r.stderr)
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7", "--apply", "--only-list", lst, "--allow-degraded-ledger")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(old.exists())
+
 if __name__ == "__main__":
     unittest.main()

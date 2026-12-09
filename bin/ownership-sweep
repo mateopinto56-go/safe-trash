@@ -20,8 +20,24 @@ def ledger(project):
 def read_entries(project):
     f = ledger(project)
     if not f.exists():
-        return []
-    return [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
+        return [], 0
+    entries = []
+    skipped = 0
+    for n, line in enumerate(f.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            print(f"skipping ledger line {n}: invalid JSON", file=sys.stderr)
+            skipped += 1
+            continue
+        if not isinstance(e, dict) or any(k not in e for k in ("path", "kind", "ts")):
+            print(f"skipping ledger line {n}: missing path, kind or ts", file=sys.stderr)
+            skipped += 1
+            continue
+        entries.append(e)
+    return entries, skipped
 
 def register(a):
     p = ledger(a.project)
@@ -34,8 +50,9 @@ def register(a):
 def sweep(a):
     root = os.path.realpath(a.project)
     cutoff = time.time() - a.days * 86400
+    entries, skipped = read_entries(a.project)
     proposals = []
-    for e in read_entries(a.project):
+    for e in entries:
         path = os.path.join(os.path.realpath(os.path.dirname(e["path"])), os.path.basename(e["path"]))  # keep a symlink as the link itself
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
             continue
@@ -45,6 +62,8 @@ def sweep(a):
     if a.apply:
         if not a.only_list:
             sys.exit("--apply needs --only-list with a reviewed list")
+        if skipped and not a.allow_degraded_ledger:
+            sys.exit(f"--apply refuses to run: {skipped} ledger line(s) were skipped; fix the ledger or pass --allow-degraded-ledger")
         allowed = {x["path"] for x in json.loads(Path(a.only_list).read_text())}
         todo = [x["path"] for x in proposals if x["path"] in allowed]
         for path in todo:
@@ -68,6 +87,7 @@ def main():
     s = sub.add_parser("sweep")
     s.add_argument("project"); s.add_argument("--days", type=float, default=7)
     s.add_argument("--json"); s.add_argument("--apply", action="store_true"); s.add_argument("--only-list")
+    s.add_argument("--allow-degraded-ledger", action="store_true", help="let --apply continue when ledger lines were skipped")
     s.set_defaults(fn=sweep)
     a = ap.parse_args()
     a.fn(a)
