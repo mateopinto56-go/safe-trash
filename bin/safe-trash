@@ -19,12 +19,14 @@ fails=0; n=0
 for p in "$@"; do
   # strip trailing slashes ("dir///" -> "dir"); an all-slash path becomes empty
   q="$p"; while [ "${q%/}" != "$q" ]; do q="${q%/}"; done
-  base=$(basename -- "$q")
+  base=${q##*/}  # not basename: $(...) would strip a trailing newline from the name
   if [ -z "$q" ] || [ "$base" = "." ] || [ "$base" = ".." ] || [ "$base" = "/" ]; then
     echo "safe-trash: refusing '$p'" >&2; fails=$((fails+1)); continue
   fi
   if [ ! -e "$q" ] && [ ! -L "$q" ]; then echo "safe-trash: not found: $p" >&2; fails=$((fails+1)); continue; fi
-  dir=$(cd -- "$(dirname -- "$q")" && pwd -P) || { fails=$((fails+1)); continue; }
+  case "$q" in */*) pdir=${q%/*}; [ -n "$pdir" ] || pdir=/ ;; *) pdir=. ;; esac
+  dir=$(cd -- "$pdir" && pwd -P && echo x) || { fails=$((fails+1)); continue; }
+  dir=${dir%x}; dir=${dir%$'\n'}  # sentinel keeps a trailing newline in the directory name
   abs="$dir/$base"
   if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ]; then
     echo "safe-trash: refusing to trash $abs" >&2; fails=$((fails+1)); continue
