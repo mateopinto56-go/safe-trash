@@ -95,6 +95,18 @@ class Log(Base):
         lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
         self.assertEqual(len(lines), 1); self.assertIn("a\\nb", lines[0])
 
+    def test_tab_in_name_escaped_in_destination_log_field(self):
+        f = self.tmp / "a\tb"; f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        raw = (self.tmp / "trash" / "safe-trash.log").read_bytes()
+        # The log is tab-separated; a raw tab inside a field would break parsing.
+        lines = raw.split(b"\n")
+        self.assertEqual(len(lines), 2)  # one line + trailing newline
+        fields = lines[0].split(b"\t")
+        self.assertEqual(len(fields), 3)  # ts, abs source, trash destination
+        self.assertIn(b"a\\tb", fields[1])  # source tab escaped
+        self.assertIn(b"a\\tb", fields[2])  # destination tab escaped too
+
     def test_cdpath_does_not_change_resolution(self):
         work = self.tmp / "work"; work.mkdir(); (work / "sub").mkdir(); (work / "sub" / "f").write_text("x")
         other = self.tmp / "other"; (other / "sub").mkdir(parents=True)
