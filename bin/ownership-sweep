@@ -21,7 +21,20 @@ def read_entries(project):
     f = ledger(project)
     if not f.exists():
         return []
-    return [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
+    entries = []
+    for n, line in enumerate(f.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            print(f"skipping ledger line {n}: invalid JSON", file=sys.stderr)
+            continue
+        if not isinstance(e, dict) or any(k not in e for k in ("path", "kind", "ts")):
+            print(f"skipping ledger line {n}: missing path, kind or ts", file=sys.stderr)
+            continue
+        entries.append(e)
+    return entries
 
 def register(a):
     p = ledger(a.project)
