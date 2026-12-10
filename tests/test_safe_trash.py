@@ -95,6 +95,12 @@ class Log(Base):
         lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
         self.assertEqual(len(lines), 1); self.assertIn("a\\nb", lines[0])
 
+    def test_carriage_return_in_name_stays_one_log_line(self):
+        f = self.tmp / "a\rb"; f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
+        self.assertEqual(len(lines), 1); self.assertIn("a\\rb", lines[0])
+
     def test_cdpath_does_not_change_resolution(self):
         work = self.tmp / "work"; work.mkdir(); (work / "sub").mkdir(); (work / "sub" / "f").write_text("x")
         other = self.tmp / "other"; (other / "sub").mkdir(parents=True)
