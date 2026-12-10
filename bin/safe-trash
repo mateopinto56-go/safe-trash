@@ -34,7 +34,7 @@ for p in "$@"; do
   n=$((n+1))
   name="$(date +%Y%m%d-%H%M%S)-$$-$n-$base"
   if mv -n -- "$abs" "$DEST/$name"; then
-    la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; ln_=${DEST//$'\n'/\\n}/${name//$'\n'/\\n}
+    la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; ln_=${DEST//$'\n'/\\n}; ln_=${ln_//$'\t'/\\t}; name_=${name//$'\n'/\\n}; name_=${name_//$'\t'/\\t}; ln_="$ln_/$name_"
     printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$la" "$ln_" >> "$LOG"
     if [ "$(uname)" != "Darwin" ] && [ "$(basename -- "$DEST")" = "files" ]; then
       info="$(dirname -- "$DEST")/info"; mkdir -p -- "$info"
