@@ -194,6 +194,30 @@ class Sweep(Base):
             r = self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply", "--only-list", lst)
             self.assertNotEqual(r.returncode, 0, lst); self.assertNotIn("Traceback", r.stderr)
 
+    def test_path_registered_twice_is_proposed_once(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        for _ in range(2):
+            self.run_cmd(BIN / "ownership-sweep", "register", proj, old, "--owner", "w", "--kind", "disposable")
+        out = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+        self.assertEqual(len(json.loads(out.stdout)), 1)
+        lst = self.tmp / "l.json"; lst.write_text(out.stdout)
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("applied 1 of 1", r.stdout)
+        self.assertFalse(old.exists())
+
+    def test_apply_failure_is_reported_not_raised(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, old, "--owner", "w", "--kind", "disposable")
+        out = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+        lst = self.tmp / "l.json"; lst.write_text(out.stdout)
+        blocker = self.tmp / "blocker"; blocker.write_text("not a dir")
+        self.env["SAFE_TRASH_DIR"] = str(blocker / "files")  # safe-trash cannot create its destination
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertNotEqual(r.returncode, 0); self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("applied 0 of 1", r.stdout); self.assertTrue(old.exists())
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
