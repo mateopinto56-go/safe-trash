@@ -21,7 +21,21 @@ def read_entries(project):
     f = ledger(project)
     if not f.exists():
         return []
-    return [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
+    entries = []
+    for n, line in enumerate(f.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError as err:
+            print(f"skipping ledger line {n}: invalid JSON ({err})", file=sys.stderr)
+            continue
+        if not isinstance(e, dict) or not isinstance(e.get("path"), str) or "kind" not in e \
+                or not isinstance(e.get("ts"), (int, float)):
+            print(f"skipping ledger line {n}: missing path, kind or ts", file=sys.stderr)
+            continue
+        entries.append(e)
+    return entries
 
 def register(a):
     p = ledger(a.project)
@@ -41,7 +55,7 @@ def sweep(a):
             continue
         if not path.startswith(root + os.sep):
             continue  # never propose anything outside the project
-        proposals.append({"path": path, "owner": e["owner"], "note": e["note"]})
+        proposals.append({"path": path, "owner": e.get("owner", ""), "note": e.get("note", "")})
     if a.apply:
         if not a.only_list:
             sys.exit("--apply needs --only-list with a reviewed list")
