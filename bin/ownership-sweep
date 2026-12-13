@@ -45,6 +45,19 @@ def register(a):
         fh.write(json.dumps(entry) + "\n")
     print("registered", entry["path"])
 
+def read_only_list(name):
+    """Paths from a reviewed list: a JSON list of proposal objects or of plain path strings."""
+    try:
+        data = json.loads(Path(name).read_text())
+    except OSError as err:
+        sys.exit(f"--only-list: cannot read {name}: {err.strerror}")
+    except ValueError:
+        sys.exit(f"--only-list: {name} is not valid JSON")
+    if not isinstance(data, list):
+        sys.exit(f"--only-list: {name} must be a JSON list")
+    paths = (x.get("path") if isinstance(x, dict) else x for x in data)
+    return {p for p in paths if isinstance(p, str)}
+
 def sweep(a):
     root = os.path.realpath(a.project)
     cutoff = time.time() - a.days * 86400
@@ -59,7 +72,7 @@ def sweep(a):
     if a.apply:
         if not a.only_list:
             sys.exit("--apply needs --only-list with a reviewed list")
-        allowed = {x["path"] for x in json.loads(Path(a.only_list).read_text())}
+        allowed = read_only_list(a.only_list)
         todo = [x["path"] for x in proposals if x["path"] in allowed]
         for path in todo:
             subprocess.run([str(HERE / "safe-trash"), path], check=True)
