@@ -11,8 +11,12 @@ if [ -n "${SAFE_TRASH_DIR:-}" ]; then DEST="$SAFE_TRASH_DIR"
 elif [ "$(uname)" = "Darwin" ]; then DEST="$HOME/.Trash"
 else DEST="$HOME/.local/share/Trash/files"; fi
 LOG="${SAFE_TRASH_LOG:-$(dirname -- "$DEST")/safe-trash.log}"
-[ $# -eq 0 ] && { echo "usage: safe-trash [--] <path>..." >&2; exit 2; }
-[ "$1" = "--" ] && shift
+usage="usage: safe-trash [--] <path>..."
+case "${1:-}" in -h|--help)
+  echo "$usage"; awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
+esac
+[ "${1:-}" = "--" ] && shift
+[ $# -eq 0 ] && { echo "$usage" >&2; exit 2; }
 mkdir -p -- "$DEST" || exit 1
 HOME_REAL=$(cd -- "$HOME" && pwd -P)
 fails=0; n=0

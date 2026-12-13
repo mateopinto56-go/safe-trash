@@ -89,6 +89,20 @@ class Hostile(Base):
         r = subprocess.run([str(BIN / "safe-trash"), str(home) + "//"], env=env, capture_output=True, text=True, errors="surrogateescape")
         self.assertEqual(r.returncode, 1); self.assertTrue(home.exists())
 
+    def test_help_prints_usage(self):
+        for flag in ("--help", "-h"):
+            r = self.run_cmd(BIN / "safe-trash", flag)
+            self.assertEqual(r.returncode, 0, flag); self.assertIn("usage", r.stdout)
+
+    def test_bare_double_dash_is_usage_error(self):
+        r = self.run_cmd(BIN / "safe-trash", "--")
+        self.assertEqual(r.returncode, 2); self.assertIn("usage", r.stderr)
+
+    def test_double_dash_then_help_trashes_that_file(self):
+        work = self.tmp / "work"; work.mkdir(); (work / "--help").write_text("y")
+        r = self.cwd_run(work, "--", "--help")
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((work / "--help").exists())
+
     def test_dot_dotdot_and_empty_refused(self):
         work = self.tmp / "work"; work.mkdir(); (work / "keep").write_text("y")
         for arg in (".", "..", "./", ""):
@@ -153,6 +167,72 @@ class Sweep(Base):
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7", "--apply", "--only-list", lst)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(old.exists()); self.assertTrue(keep.exists())
+
+    def test_corrupt_ledger_line_is_skipped(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        e = {"ts": time.time() - 30 * 86400, "path": str(old), "owner": "w", "kind": "disposable", "note": ""}
+        (proj / ".ledger").mkdir(); (proj / ".ledger" / "ownership.jsonl").write_text(json.dumps(e) + "\n{truncated\n")
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(json.loads(r.stdout)), 1)
+        self.assertIn("skipping ledger line 2", r.stderr)
+
+    def test_only_list_of_plain_paths(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, old, "--owner", "w", "--kind", "disposable")
+        path = json.loads(self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0").stdout)[0]["path"]
+        lst = self.tmp / "l.json"; lst.write_text(json.dumps([path]))
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("applied 1 of 1", r.stdout)
+        self.assertFalse(old.exists())
+
+    def test_only_list_bad_shape_or_missing_is_clean_error(self):
+        bad = self.tmp / "bad.json"; bad.write_text("{}")
+        for lst in (bad, self.tmp / "missing.json"):
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply", "--only-list", lst)
+            self.assertNotEqual(r.returncode, 0, lst); self.assertNotIn("Traceback", r.stderr)
+
+    def test_path_registered_twice_is_proposed_once(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        for _ in range(2):
+            self.run_cmd(BIN / "ownership-sweep", "register", proj, old, "--owner", "w", "--kind", "disposable")
+        out = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+        self.assertEqual(len(json.loads(out.stdout)), 1)
+        lst = self.tmp / "l.json"; lst.write_text(out.stdout)
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("applied 1 of 1", r.stdout)
+        self.assertFalse(old.exists())
+
+    def test_apply_failure_is_reported_not_raised(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, old, "--owner", "w", "--kind", "disposable")
+        out = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+        lst = self.tmp / "l.json"; lst.write_text(out.stdout)
+        blocker = self.tmp / "blocker"; blocker.write_text("not a dir")
+        self.env["SAFE_TRASH_DIR"] = str(blocker / "files")  # safe-trash cannot create its destination
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertNotEqual(r.returncode, 0); self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("applied 0 of 1", r.stdout); self.assertTrue(old.exists())
+
+    def test_register_outside_project_refused(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        inside = proj / "a.txt"; inside.write_text("x")
+        outside = self.tmp / "outside.txt"; outside.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, inside, "--owner", "w", "--kind", "disposable")
+        before = (proj / ".ledger" / "ownership.jsonl").read_text()
+        r = self.run_cmd(BIN / "ownership-sweep", "register", proj, outside, "--owner", "w", "--kind", "disposable")
+        self.assertEqual(r.returncode, 2); self.assertIn("outside", r.stderr)
+        self.assertEqual((proj / ".ledger" / "ownership.jsonl").read_text(), before)
+
+    def test_register_missing_path_warns(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        r = self.run_cmd(BIN / "ownership-sweep", "register", proj, proj / "later.txt", "--owner", "w", "--kind", "disposable")
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("warning", r.stderr)
+        self.assertEqual(len((proj / ".ledger" / "ownership.jsonl").read_text().splitlines()), 1)
 
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
