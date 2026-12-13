@@ -37,7 +37,16 @@ def read_entries(project):
         entries.append(e)
     return entries
 
+def resolve(path):
+    """Absolute path with its directory resolved; a symlink stays the link itself."""
+    return os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(path))), os.path.basename(os.path.abspath(path)))
+
 def register(a):
+    if not resolve(a.path).startswith(os.path.realpath(a.project) + os.sep):
+        print(f"ownership-sweep: refusing {a.path}: outside {a.project}, so it could never be swept", file=sys.stderr)
+        sys.exit(2)
+    if not os.path.lexists(a.path):
+        print(f"ownership-sweep: warning: {a.path} does not exist yet", file=sys.stderr)
     p = ledger(a.project)
     p.parent.mkdir(parents=True, exist_ok=True)
     entry = {"ts": time.time(), "path": os.path.abspath(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or ""}
@@ -63,7 +72,7 @@ def sweep(a):
     cutoff = time.time() - a.days * 86400
     latest = {}  # one entry per path: the newest registration wins
     for e in read_entries(a.project):
-        path = os.path.join(os.path.realpath(os.path.dirname(e["path"])), os.path.basename(e["path"]))  # keep a symlink as the link itself
+        path = resolve(e["path"])
         if path not in latest or e["ts"] >= latest[path]["ts"]:
             latest[path] = e
     proposals = []

@@ -218,6 +218,22 @@ class Sweep(Base):
         self.assertNotEqual(r.returncode, 0); self.assertNotIn("Traceback", r.stderr)
         self.assertIn("applied 0 of 1", r.stdout); self.assertTrue(old.exists())
 
+    def test_register_outside_project_refused(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        inside = proj / "a.txt"; inside.write_text("x")
+        outside = self.tmp / "outside.txt"; outside.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, inside, "--owner", "w", "--kind", "disposable")
+        before = (proj / ".ledger" / "ownership.jsonl").read_text()
+        r = self.run_cmd(BIN / "ownership-sweep", "register", proj, outside, "--owner", "w", "--kind", "disposable")
+        self.assertEqual(r.returncode, 2); self.assertIn("outside", r.stderr)
+        self.assertEqual((proj / ".ledger" / "ownership.jsonl").read_text(), before)
+
+    def test_register_missing_path_warns(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        r = self.run_cmd(BIN / "ownership-sweep", "register", proj, proj / "later.txt", "--owner", "w", "--kind", "disposable")
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("warning", r.stderr)
+        self.assertEqual(len((proj / ".ledger" / "ownership.jsonl").read_text().splitlines()), 1)
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
