@@ -71,6 +71,13 @@ class Hostile(Base):
         r = self.cwd_run(work, "--", "-x")
         self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((work / "-x").exists())
 
+    def test_name_ending_in_newline_trashes_that_file(self):
+        work = self.tmp / "work"; work.mkdir()
+        (work / "x").write_text("plain"); (work / "x\n").write_text("newline")
+        r = self.cwd_run(work, "x\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((work / "x").exists()); self.assertFalse((work / "x\n").exists())
+
     def test_trailing_slash_directory(self):
         d = self.tmp / "dir"; d.mkdir(); (d / "f").write_text("x")
         self.assertEqual(self.run_cmd(BIN / "safe-trash", str(d) + "/").returncode, 0)
@@ -100,6 +107,13 @@ class Log(Base):
         self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
         lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
         self.assertEqual(len(lines), 1); self.assertIn("a\\rb", lines[0])
+
+    def test_tab_in_name_stays_three_log_fields(self):
+        f = self.tmp / "a\tb"; f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        line = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()[0]
+        self.assertEqual(len(line.split("\t")), 3)
+        self.assertIn("a\\tb", line)
 
     def test_cdpath_does_not_change_resolution(self):
         work = self.tmp / "work"; work.mkdir(); (work / "sub").mkdir(); (work / "sub" / "f").write_text("x")
