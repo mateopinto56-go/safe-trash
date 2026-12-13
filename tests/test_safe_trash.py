@@ -178,6 +178,22 @@ class Sweep(Base):
         self.assertEqual(len(json.loads(r.stdout)), 1)
         self.assertIn("skipping ledger line 2", r.stderr)
 
+    def test_only_list_of_plain_paths(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        old = proj / "scratch.txt"; old.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, old, "--owner", "w", "--kind", "disposable")
+        path = json.loads(self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0").stdout)[0]["path"]
+        lst = self.tmp / "l.json"; lst.write_text(json.dumps([path]))
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("applied 1 of 1", r.stdout)
+        self.assertFalse(old.exists())
+
+    def test_only_list_bad_shape_or_missing_is_clean_error(self):
+        bad = self.tmp / "bad.json"; bad.write_text("{}")
+        for lst in (bad, self.tmp / "missing.json"):
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply", "--only-list", lst)
+            self.assertNotEqual(r.returncode, 0, lst); self.assertNotIn("Traceback", r.stderr)
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
