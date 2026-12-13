@@ -21,9 +21,32 @@ def read_entries(project):
     f = ledger(project)
     if not f.exists():
         return []
-    return [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
+    entries = []
+    for n, line in enumerate(f.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError as err:
+            print(f"skipping ledger line {n}: invalid JSON ({err})", file=sys.stderr)
+            continue
+        if not isinstance(e, dict) or not isinstance(e.get("path"), str) or "kind" not in e \
+                or not isinstance(e.get("ts"), (int, float)):
+            print(f"skipping ledger line {n}: missing path, kind or ts", file=sys.stderr)
+            continue
+        entries.append(e)
+    return entries
+
+def resolve(path):
+    """Absolute path with its directory resolved; a symlink stays the link itself."""
+    return os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(path))), os.path.basename(os.path.abspath(path)))
 
 def register(a):
+    if not resolve(a.path).startswith(os.path.realpath(a.project) + os.sep):
+        print(f"ownership-sweep: refusing {a.path}: outside {a.project}, so it could never be swept", file=sys.stderr)
+        sys.exit(2)
+    if not os.path.lexists(a.path):
+        print(f"ownership-sweep: warning: {a.path} does not exist yet", file=sys.stderr)
     p = ledger(a.project)
     p.parent.mkdir(parents=True, exist_ok=True)
     entry = {"ts": time.time(), "path": os.path.abspath(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or ""}
@@ -31,25 +54,47 @@ def register(a):
         fh.write(json.dumps(entry) + "\n")
     print("registered", entry["path"])
 
+def read_only_list(name):
+    """Paths from a reviewed list: a JSON list of proposal objects or of plain path strings."""
+    try:
+        data = json.loads(Path(name).read_text())
+    except OSError as err:
+        sys.exit(f"--only-list: cannot read {name}: {err.strerror}")
+    except ValueError:
+        sys.exit(f"--only-list: {name} is not valid JSON")
+    if not isinstance(data, list):
+        sys.exit(f"--only-list: {name} must be a JSON list")
+    paths = (x.get("path") if isinstance(x, dict) else x for x in data)
+    return {p for p in paths if isinstance(p, str)}
+
 def sweep(a):
     root = os.path.realpath(a.project)
     cutoff = time.time() - a.days * 86400
-    proposals = []
+    latest = {}  # one entry per path: the newest registration wins
     for e in read_entries(a.project):
-        path = os.path.join(os.path.realpath(os.path.dirname(e["path"])), os.path.basename(e["path"]))  # keep a symlink as the link itself
+        path = resolve(e["path"])
+        if path not in latest or e["ts"] >= latest[path]["ts"]:
+            latest[path] = e
+    proposals = []
+    for path, e in latest.items():
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
             continue
         if not path.startswith(root + os.sep):
             continue  # never propose anything outside the project
-        proposals.append({"path": path, "owner": e["owner"], "note": e["note"]})
+        proposals.append({"path": path, "owner": e.get("owner", ""), "note": e.get("note", "")})
     if a.apply:
         if not a.only_list:
             sys.exit("--apply needs --only-list with a reviewed list")
-        allowed = {x["path"] for x in json.loads(Path(a.only_list).read_text())}
+        allowed = read_only_list(a.only_list)
         todo = [x["path"] for x in proposals if x["path"] in allowed]
+        failed = 0
         for path in todo:
-            subprocess.run([str(HERE / "safe-trash"), path], check=True)
-        print(f"applied {len(todo)} of {len(proposals)} proposals")
+            if subprocess.run([str(HERE / "safe-trash"), path]).returncode != 0:
+                print(f"failed to trash {path}", file=sys.stderr)
+                failed += 1
+        print(f"applied {len(todo) - failed} of {len(proposals)} proposals")
+        if failed:
+            sys.exit(1)
         return
     out = json.dumps(proposals, indent=2)
     if a.json:
