@@ -89,6 +89,20 @@ class Hostile(Base):
         r = subprocess.run([str(BIN / "safe-trash"), str(home) + "//"], env=env, capture_output=True, text=True, errors="surrogateescape")
         self.assertEqual(r.returncode, 1); self.assertTrue(home.exists())
 
+    def test_help_prints_usage(self):
+        for flag in ("--help", "-h"):
+            r = self.run_cmd(BIN / "safe-trash", flag)
+            self.assertEqual(r.returncode, 0, flag); self.assertIn("usage", r.stdout)
+
+    def test_bare_double_dash_is_usage_error(self):
+        r = self.run_cmd(BIN / "safe-trash", "--")
+        self.assertEqual(r.returncode, 2); self.assertIn("usage", r.stderr)
+
+    def test_double_dash_then_help_trashes_that_file(self):
+        work = self.tmp / "work"; work.mkdir(); (work / "--help").write_text("y")
+        r = self.cwd_run(work, "--", "--help")
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((work / "--help").exists())
+
     def test_dot_dotdot_and_empty_refused(self):
         work = self.tmp / "work"; work.mkdir(); (work / "keep").write_text("y")
         for arg in (".", "..", "./", ""):
