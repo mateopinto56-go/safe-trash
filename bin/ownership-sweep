@@ -61,9 +61,13 @@ def read_only_list(name):
 def sweep(a):
     root = os.path.realpath(a.project)
     cutoff = time.time() - a.days * 86400
-    proposals = []
+    latest = {}  # one entry per path: the newest registration wins
     for e in read_entries(a.project):
         path = os.path.join(os.path.realpath(os.path.dirname(e["path"])), os.path.basename(e["path"]))  # keep a symlink as the link itself
+        if path not in latest or e["ts"] >= latest[path]["ts"]:
+            latest[path] = e
+    proposals = []
+    for path, e in latest.items():
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
             continue
         if not path.startswith(root + os.sep):
@@ -74,9 +78,14 @@ def sweep(a):
             sys.exit("--apply needs --only-list with a reviewed list")
         allowed = read_only_list(a.only_list)
         todo = [x["path"] for x in proposals if x["path"] in allowed]
+        failed = 0
         for path in todo:
-            subprocess.run([str(HERE / "safe-trash"), path], check=True)
-        print(f"applied {len(todo)} of {len(proposals)} proposals")
+            if subprocess.run([str(HERE / "safe-trash"), path]).returncode != 0:
+                print(f"failed to trash {path}", file=sys.stderr)
+                failed += 1
+        print(f"applied {len(todo) - failed} of {len(proposals)} proposals")
+        if failed:
+            sys.exit(1)
         return
     out = json.dumps(proposals, indent=2)
     if a.json:
