@@ -102,6 +102,12 @@ class Log(Base):
         lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
         self.assertEqual(len(lines), 1); self.assertIn("a\\nb", lines[0])
 
+    def test_carriage_return_in_name_stays_one_log_line(self):
+        f = self.tmp / "a\rb"; f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
+        self.assertEqual(len(lines), 1); self.assertIn("a\\rb", lines[0])
+
     def test_tab_in_name_stays_three_log_fields(self):
         f = self.tmp / "a\tb"; f.write_text("x")
         self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
