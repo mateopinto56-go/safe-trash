@@ -2,9 +2,6 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "safe-trash"
-abstract: >-
-  Recoverable deletion for scripts and automated workers, plus a small
-  ownership ledger that lets you clean up only what a worker created.
 authors:
   - family-names: "Pinto"
     given-names: "Mateo"
