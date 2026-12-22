@@ -295,6 +295,27 @@ class Sweep(Base):
         proj = self.tmp / "proj"; (proj / "out").mkdir(parents=True); (proj / "out" / "report.txt").write_text("x")
         self.assertEqual(self.propose(proj, (proj / "out", "disposable"), (proj / "out" / "report.txt", "deliverable")), [])
 
+    def test_old_folder_holding_a_recent_disposable_is_kept(self):
+        proj = self.tmp / "proj"; new = proj / "tmp" / "sub" / "today.txt"; new.parent.mkdir(parents=True); new.write_text("x")
+        (proj / "tmp" / "old.txt").write_text("x")
+        (proj / "link").symlink_to("tmp/sub")
+        led = proj / ".ledger" / "ownership.jsonl"; led.parent.mkdir()
+        def sweep(child, days, *extra):
+            rows = [(proj / "tmp", 30), (proj / "tmp" / "old.txt", 30), (proj / "link", 30), (child, days)]
+            led.write_text("".join(json.dumps({"ts": time.time() - d * 86400, "path": str(p), "owner": f"w{d}", "kind": "disposable"}) + "\n" for p, d in rows))
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7", *extra)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r.stdout
+        names = lambda out: sorted(Path(p["path"]).name for p in json.loads(out))
+        old = sweep(new, 30)
+        self.assertEqual(names(old), ["link", "old.txt", "tmp", "today.txt"])  # everything is old
+        self.assertEqual(names(sweep(new, 0)), ["link", "old.txt"])
+        self.assertEqual(names(sweep(proj / "link" / "today.txt", 0)), ["old.txt"])  # reached through the link
+        # a list reviewed before the recent file was registered must not take it either
+        lst = self.tmp / "l.json"; lst.write_text(old)
+        sweep(new, 0, "--apply", "--only-list", lst)
+        self.assertTrue(new.exists()); self.assertFalse((proj / "tmp" / "old.txt").exists())
+
     def test_disposable_inside_a_deliverable_folder_is_not_proposed(self):
         proj = self.tmp / "proj"; (proj / "out" / "sub").mkdir(parents=True); (proj / "out" / "sub" / "draft.txt").write_text("x")
         self.assertEqual(self.propose(proj, (proj / "out", "deliverable"), (proj / "out" / "sub" / "draft.txt", "disposable")), [])

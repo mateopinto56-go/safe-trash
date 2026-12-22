@@ -7,7 +7,8 @@
 
 Each worker records what it creates in <project_dir>/.ledger/ownership.jsonl. 'sweep' only PROPOSES
 disposable entries older than --days. Applying requires an explicit reviewed list and moves items
-through safe-trash (never rm). Deliverables are never proposed.
+through safe-trash (never rm). Deliverables are never proposed, nor is an old folder that still
+holds something registered within --days.
 """
 import argparse, json, os, stat, subprocess, sys, time
 from pathlib import Path
@@ -129,6 +130,8 @@ def sweep(a):
     kept_folders = set()  # deliverable folders: everything inside them is part of the deliverable
     # the path as registered keeps the folder symlinks that resolve() drops
     for p, raw in {(resolve(e["path"]), os.path.abspath(e["path"])) for e in entries}:
+        if latest[p]["ts"] > cutoff and os.path.lexists(p):
+            held |= held_by(p) | held_by(raw)  # still in use: keep every folder that leads to it
         if latest[p]["kind"] == "deliverable" and os.path.lexists(p):
             seen, linked = held_by_deliverable(p, root)
             held |= seen | held_by(raw)
@@ -143,7 +146,7 @@ def sweep(a):
             continue  # never propose anything outside the project
         st = os.lstat(path)
         if (st.st_dev, st.st_ino) in held:
-            continue  # trashing it would take or break a deliverable
+            continue  # trashing it would take or break a deliverable or something recent
         if any((d.st_dev, d.st_ino) in kept_folders for d in (os.stat(f) for f in Path(path).parents)):
             continue  # it lives inside a deliverable folder
         proposals.append({"path": path, "owner": e.get("owner", ""), "note": e.get("note", "")})
