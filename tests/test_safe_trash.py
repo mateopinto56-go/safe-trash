@@ -275,6 +275,39 @@ class Sweep(Base):
             self.skipTest("case-sensitive file system")
         self.assertEqual(self.propose(proj, (proj / "Out", "disposable"), (proj / "out" / "a" / "b" / ".Informe", "deliverable")), [])
 
+    def test_deliverable_symlink_into_disposable_folder_is_kept_through_symlinks(self):
+        proj = self.tmp / "proj"; (proj / "out").mkdir(parents=True); (proj / "mid").mkdir()
+        (proj / "out" / "report.txt").write_text("x")
+        (proj / "mid" / "hop").symlink_to("../out/report.txt")
+        (proj / "final.txt").symlink_to("mid/hop")
+        got = self.propose(proj, (proj / "out", "disposable"), (proj / "mid", "disposable"), (proj / "final.txt", "deliverable"))
+        self.assertEqual(got, [])
+
+    def test_folder_link_chain_is_kept_through_symlinks(self):
+        proj = self.tmp / "proj"; (proj / "real").mkdir(parents=True); (proj / "hops").mkdir()
+        (proj / "real" / "report.txt").write_text("x")
+        (proj / "hops" / "second").symlink_to("../real")
+        (proj / "first").symlink_to("hops/second")
+        got = self.propose(proj, (proj / "hops", "disposable"), (proj / "first", "disposable"),
+                           (proj / "first" / "report.txt", "deliverable"))
+        self.assertEqual(got, [])
+
+    def test_link_inside_a_deliverable_folder_is_kept_through_symlinks(self):
+        proj = self.tmp / "proj"; (proj / "build").mkdir(parents=True); (proj / "dist").mkdir()
+        (proj / "build" / "app.bin").write_text("x")
+        (proj / "dist" / "app.bin").symlink_to("../build/app.bin")
+        got = self.propose(proj, (proj / "build", "disposable"), (proj / "dist", "deliverable"))
+        self.assertEqual(got, [])
+
+    def test_folders_reached_through_a_linked_folder_are_kept_through_symlinks(self):
+        proj = self.tmp / "proj"; (proj / "dist").mkdir(parents=True); (proj / "build").mkdir(); (proj / "other").mkdir()
+        (proj / "other" / "x").write_text("x")
+        (proj / "dist" / "link").symlink_to("../build")
+        (proj / "build" / "x").symlink_to("../other/x")
+        (proj / "build" / "loop").symlink_to("../dist")
+        got = self.propose(proj, (proj / "other", "disposable"), (proj / "dist", "deliverable"))
+        self.assertEqual(got, [])
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
