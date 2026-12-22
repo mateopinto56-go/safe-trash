@@ -327,6 +327,13 @@ class Sweep(Base):
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
         self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse(long_form.exists())
 
+    def test_file_inside_a_folder_named_dash(self):
+        work = self.tmp / "work"; (work / "-").mkdir(parents=True); (work / "-" / "a.txt").write_text("x")
+        old = self.tmp / "old"; old.mkdir(); (old / "a.txt").write_text("keep")
+        r = subprocess.run([str(BIN / "safe-trash"), "--", "-/a.txt"], cwd=work, env=dict(self.env, OLDPWD=str(old)), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((work / "-" / "a.txt").exists())
+        self.assertEqual((old / "a.txt").read_text(), "keep")
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
