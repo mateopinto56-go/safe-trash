@@ -39,7 +39,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 ## Known data-loss bugs in earlier versions
 
-`v0.1.0`, and `main` before this fix, have three bugs. Update to the latest version.
+`v0.1.0` has three bugs, and `v0.1.1` still has the third one. Update to `v0.2.0` or later.
 
 - **`safe-trash` could lose the original path.** If the log could not be written (full disk, no permission), the item was still moved to the trash and reported as trashed. The file is in the trash; only its origin is missing. On Linux, also look in the `.trashinfo` file. To list the items without a recorded origin, set both variables to your own paths (on Linux: `$HOME/.local/share/Trash/files` and `$HOME/.local/share/Trash/safe-trash.log`):
 

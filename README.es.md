@@ -39,7 +39,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 ## Fallos con pérdida de datos en versiones anteriores
 
-`v0.1.0`, y `main` antes de este arreglo, tienen tres fallos. Actualiza a la última versión.
+`v0.1.0` tiene tres fallos, y `v0.1.1` todavía tiene el tercero. Actualiza a la `v0.2.0` o posterior.
 
 - **`safe-trash` podía perder la ruta de origen.** Si no se podía escribir el registro (disco lleno, sin permiso), el elemento iba igual a la papelera y se daba por bueno. El archivo está en la papelera; solo falta saber de dónde venía. En Linux, mira también el archivo `.trashinfo`. Para listar lo que no tiene origen anotado, pon tus rutas en las dos variables (en Linux: `$HOME/.local/share/Trash/files` y `$HOME/.local/share/Trash/safe-trash.log`):
 
