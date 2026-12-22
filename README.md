@@ -54,7 +54,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 ## Known limits
 
-Register a path when it is finished: if a worker keeps writing to it, `sweep` keeps it until you register it again, and its age counts from that moment. Check the contents of each folder before you apply a list. `ownership-sweep` can still take something you want when:
+Register a path when it is finished: if a worker keeps writing to it, `sweep` keeps it until you register it again, and its age counts from that moment. Check the contents of each folder before you apply a list; opening it in Finder can add a `.DS_Store`, which counts as a change. `sweep --apply` looks again right before each move: if a path changed, or anything was registered in the meantime, it is kept. A path registered again after the list was made is kept too, unless you wrote the list by hand as plain paths. When something on the list is kept for these reasons, the exit code is 1. `ownership-sweep` can still take something you want when:
 
 - it was already inside the folder when the folder was registered as disposable: all of it counts as registered, whoever made it, also if it is registered only in the `.ledger` of a subproject;
 - the ledger line that marks it as a deliverable or as recent is damaged (a damaged line is skipped with a warning, and the exit code is still 0);

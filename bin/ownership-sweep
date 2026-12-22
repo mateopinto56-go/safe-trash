@@ -128,7 +128,7 @@ def register(a):
     print("registered", entry["path"])
 
 def read_only_list(name):
-    """Paths from a reviewed list: a JSON list of proposal objects or of plain path strings."""
+    """{path: when it was registered} from a reviewed list of proposal objects; True for a plain path string."""
     try:
         data = json.loads(Path(name).read_text())
     except OSError as err:
@@ -137,8 +137,16 @@ def read_only_list(name):
         sys.exit(f"--only-list: {name} is not valid JSON")
     if not isinstance(data, list):
         sys.exit(f"--only-list: {name} must be a JSON list")
-    paths = (x.get("path") if isinstance(x, dict) else x for x in data)
-    return {p for p in paths if isinstance(p, str)}
+    pairs = ((x.get("path"), x.get("ts")) if isinstance(x, dict) else (x, True) for x in data)
+    return {p: ts for p, ts in pairs if isinstance(p, str)}
+
+def ledger_state(project):
+    """Changes whenever something is registered."""
+    try:
+        st = os.stat(ledger(project))
+    except OSError:
+        return None
+    return st.st_ino, st.st_mtime_ns, st.st_size
 
 def sweep(a):
     root = os.path.realpath(a.project)
@@ -147,6 +155,7 @@ def sweep(a):
         sys.exit(2)
     cutoff = time.time() - a.days * 86400
     latest = {}  # one entry per path: the newest registration wins
+    ledger_read = ledger_state(a.project)
     entries = read_entries(a.project)
     for e in entries:
         path = resolve(e["path"])
@@ -169,6 +178,9 @@ def sweep(a):
         if e["kind"] == "disposable" and e["ts"] <= cutoff and isinstance(e.get("contents"), dict):
             for rel, state in e["contents"].items():
                 known.setdefault(path + rel, []).append(state)
+    def unregistered(path):
+        """What is at a path that nobody registered as it is now. Raises OSError if any of it cannot be read."""
+        return [path + rel for rel, state in contents(path).items() if state not in known.get(path + rel, [])]
     proposals = []
     for path, e in latest.items():
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
@@ -181,7 +193,7 @@ def sweep(a):
         if any((d.st_dev, d.st_ino) in kept_folders for d in (os.stat(f) for f in Path(path).parents)):
             continue  # it lives inside a deliverable folder
         try:
-            unknown = [path + rel for rel, state in contents(path).items() if state not in known.get(path + rel, [])]
+            unknown = unregistered(path)
         except OSError as err:
             print(f"kept {path}: cannot read all of it ({err.strerror})", file=sys.stderr)
             continue
@@ -189,22 +201,38 @@ def sweep(a):
             print(f"kept {path}: {len(unknown)} item(s) not registered as they are now, such as {unknown[0]!r}; "
                   "if all of it can go, register it again", file=sys.stderr)
             continue
-        proposals.append({"path": path, "owner": e.get("owner", ""), "note": e.get("note", "")})
+        proposals.append({"path": path, "ts": e["ts"], "owner": e.get("owner", ""), "note": e.get("note", "")})
     if a.apply:
         if not a.only_list:
             sys.exit("--apply needs --only-list with a reviewed list")
-        allowed = read_only_list(a.only_list)
+        listed = read_only_list(a.only_list)
+        allowed = {x["path"] for x in proposals if listed.get(x["path"]) is True or listed.get(x["path"]) == x["ts"]}
+        stale = [x["path"] for x in proposals if x["path"] in listed and x["path"] not in allowed]
+        for path in stale:  # the reviewer did not see what it holds now
+            print(f"kept {path}: registered again after the list was made, run sweep again", file=sys.stderr)
         # moving a folder would also take what the reviewer removed from the list
         left_out = [x["path"] for x in proposals if x["path"] not in allowed]
         todo = [x["path"] for x in proposals if x["path"] in allowed
                 and not any(p.startswith(x["path"] + os.sep) for p in left_out)]
         failed = 0
         for path in sorted(todo, key=lambda p: p.count(os.sep), reverse=True):  # children before their folder
-            if subprocess.run([str(HERE / "safe-trash"), path]).returncode != 0:
+            # moving the earlier paths takes time: look again right before each move
+            why = ""
+            try:
+                if unregistered(path):
+                    why = "it changed after the check"
+            except OSError as err:
+                why = f"cannot read all of it ({err.strerror})"
+            if ledger_state(a.project) != ledger_read:
+                why = "something was registered after the check, run sweep again"
+            if why:
+                print(f"kept {path}: {why}", file=sys.stderr)
+                failed += 1
+            elif subprocess.run([str(HERE / "safe-trash"), path]).returncode != 0:
                 print(f"failed to trash {path}", file=sys.stderr)
                 failed += 1
         print(f"applied {len(todo) - failed} of {len(proposals)} proposals")
-        if failed:
+        if failed or stale:
             sys.exit(1)
         return
     out = json.dumps(proposals, indent=2)

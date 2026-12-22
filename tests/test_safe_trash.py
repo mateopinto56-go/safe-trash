@@ -352,6 +352,38 @@ class Sweep(Base):
         sub("name used again by another folder", reuse_folder)
         sub("folder registered by an earlier version", lambda proj, d: d / "a.log", legacy=True)
 
+    def test_path_that_changes_while_another_is_being_moved_is_kept(self):
+        def sub(name, change):
+            with self.subTest(name):
+                proj = self.tmp / name.replace(" ", "-"); one, two = proj / "one", proj / "two"
+                for d in (one, two): d.mkdir(parents=True); (d / "a.log").write_text("x")
+                rows = self.propose(proj, (one, "disposable"), (two, "disposable"))
+                self.assertEqual(len(rows), 2)
+                lst = self.tmp / "l.json"; lst.write_text(json.dumps(rows))
+                # this mv does its work and then, while the first folder is on its way, somebody uses the second
+                env = self.fake_tool("mv", f'/bin/mv "$@" || exit 1\n[ -e "{proj}/done" ] && exit 0\n: > "{proj}/done"\n{change(proj, two)}')
+                r = subprocess.run([str(BIN / "ownership-sweep"), "sweep", str(proj), "--days", "0", "--apply", "--only-list", str(lst)], env=env, capture_output=True, text=True)
+                self.assertFalse(one.exists(), r.stderr)
+                self.assertTrue((two / "a.log").exists(), "taken: two")
+                self.assertEqual(r.returncode, 1); self.assertIn("kept", r.stderr); self.assertIn("applied 1 of 2", r.stdout)
+        sub("file added", lambda proj, two: f'echo mine > "{two}/human.txt"')
+        sub("file edited", lambda proj, two: f'echo mine > "{two}/a.log"')
+        sub("registered as deliverable", lambda proj, two: f'"{BIN}/ownership-sweep" register "{proj}" "{two}/a.log" --owner w --kind deliverable')
+
+    def test_path_registered_again_after_the_list_was_made_is_kept(self):
+        proj = self.tmp / "proj"; sub = proj / "tmp" / "sub"; sub.mkdir(parents=True)
+        lst = self.tmp / "l.json"; lst.write_text(json.dumps(self.propose(proj, (proj / "tmp", "disposable"), (sub, "disposable"))))
+        (sub / "new.txt").write_text("not in the reviewed list")
+        apply = (BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        for again in ((sub,), (proj / "tmp",)):  # the folder outside must not take what is kept inside either
+            self.propose(proj, *((p, "disposable") for p in again))
+            r = self.run_cmd(*apply)
+            self.assertTrue((sub / "new.txt").exists(), "taken: new.txt")
+            self.assertEqual(r.returncode, 1, r.stderr); self.assertIn("registered again", r.stderr)
+        lst.write_text(json.dumps(self.propose(proj)))
+        r = self.run_cmd(*apply)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((proj / "tmp").exists())
+
     def test_folder_that_cannot_be_read_whole_is_kept(self):
         proj = self.tmp / "proj"; priv = proj / "tmp" / "priv"; priv.mkdir(parents=True); (priv / "n").write_text("x")
         self.assertEqual(len(self.propose(proj, (proj / "tmp", "disposable"))), 1)
@@ -402,7 +434,7 @@ class Sweep(Base):
         with self.subTest("registered today, not created yet"):
             self.assertEqual(names(sweep(proj / "tmp" / "later.txt", 0)), ["link", "old.txt"])
         # a list reviewed before the recent file was registered must not take it either
-        lst = self.tmp / "l.json"; lst.write_text(old)
+        lst = self.tmp / "l.json"; lst.write_text(json.dumps([x["path"] for x in json.loads(old)]))
         sweep(new, 0, "--apply", "--only-list", lst)
         self.assertTrue(new.exists()); self.assertFalse((proj / "tmp" / "old.txt").exists())
 
