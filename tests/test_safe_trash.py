@@ -268,6 +268,13 @@ class Sweep(Base):
         proj = self.tmp / "proj"; (proj / "out").mkdir(parents=True); (proj / "out" / "report.txt").write_text("x")
         self.assertEqual(self.propose(proj, (proj / "out", "disposable"), (proj / "out" / "report.txt", "deliverable")), [])
 
+    def test_deliverable_registered_with_other_case_is_kept(self):
+        proj = self.tmp / "proj"; (proj / "out" / "a" / "b").mkdir(parents=True)
+        (proj / "out" / "a" / "b" / ".Informe").write_text("x")
+        if not (proj / "OUT").exists():
+            self.skipTest("case-sensitive file system")
+        self.assertEqual(self.propose(proj, (proj / "Out", "disposable"), (proj / "out" / "a" / "b" / ".Informe", "deliverable")), [])
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 

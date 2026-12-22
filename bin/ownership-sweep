@@ -41,6 +41,17 @@ def resolve(path):
     """Absolute path with its directory resolved; a symlink stays the link itself."""
     return os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(path))), os.path.basename(os.path.abspath(path)))
 
+def held_by(path):
+    """(device, inode) of a deliverable and of every folder above it. Compared by inode
+    because another spelling (case, Unicode form) can name the same folder."""
+    seen = set()
+    while path != os.path.dirname(path):
+        if os.path.lexists(path):
+            st = os.lstat(path)
+            seen.add((st.st_dev, st.st_ino))
+        path = os.path.dirname(path)
+    return seen
+
 def register(a):
     if not resolve(a.path).startswith(os.path.realpath(a.project) + os.sep):
         print(f"ownership-sweep: refusing {a.path}: outside {a.project}, so it could never be swept", file=sys.stderr)
@@ -78,15 +89,19 @@ def sweep(a):
         path = resolve(e["path"])
         if path not in latest or e["ts"] >= latest[path]["ts"]:
             latest[path] = e
-    kept = [p for p, e in latest.items() if e["kind"] == "deliverable" and os.path.lexists(p)]
+    held = set()
+    for p, e in latest.items():
+        if e["kind"] == "deliverable" and os.path.lexists(p):
+            held |= held_by(p)
     proposals = []
     for path, e in latest.items():
-        if any(k.startswith(path + os.sep) for k in kept):
-            continue  # trashing the folder would take the deliverable with it
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
             continue
         if not path.startswith(root + os.sep):
             continue  # never propose anything outside the project
+        st = os.lstat(path)
+        if (st.st_dev, st.st_ino) in held:
+            continue  # trashing it would take the deliverable with it
         proposals.append({"path": path, "owner": e.get("owner", ""), "note": e.get("note", "")})
     if a.apply:
         if not a.only_list:
