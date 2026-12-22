@@ -40,7 +40,9 @@ for p in "$@"; do
   name="$(date +%Y%m%d-%H%M%S)-$$-$n-$base"
   # file names stop at 255 bytes; leave room for ".trashinfo" (the log keeps the full original path)
   if [ "$(printf %s "$name" | wc -c)" -gt 240 ]; then
-    name=$(printf %s "$name" | head -c 240 | iconv -c -f UTF-8 -t UTF-8)  # -c drops a half-cut character
+    short=$(printf %s "$name" | head -c 240 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # -c drops a half-cut character
+    # without a working iconv the result is empty, which would drop the file into DEST under its own name
+    case "$short" in "${name%"$base"}"*) name=$short ;; *) name="${name%"$base"}long-name" ;; esac
   fi
   if mv -n -- "$abs" "$DEST/$name"; then
     la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; la=${la//$'\r'/\\r}

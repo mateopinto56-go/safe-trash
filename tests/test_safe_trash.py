@@ -344,6 +344,19 @@ class Sweep(Base):
             moved = os.listdir(os.fsencode(self.env["SAFE_TRASH_DIR"]))
             self.assertEqual(len(moved), 1); moved[0].decode("utf-8")
 
+    def fake_tool(self, name, body):
+        d = self.tmp / "fake"; d.mkdir(exist_ok=True)
+        (d / name).write_text("#!/bin/sh\n" + body + "\n"); (d / name).chmod(0o755)
+        return dict(self.env, PATH=f"{d}{os.pathsep}{os.environ['PATH']}")
+
+    def test_long_name_without_iconv_keeps_a_unique_name(self):
+        env = self.fake_tool("iconv", "exit 1")
+        f = self.tmp / ("a" * 250); f.write_text("new")
+        trash = self.tmp / "trash" / "files"; trash.mkdir(parents=True); (trash / f.name).write_text("old")
+        r = subprocess.run([str(BIN / "safe-trash"), str(f)], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse(f.exists())
+        self.assertEqual(sorted(p.read_text() for p in trash.iterdir()), ["new", "old"])
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
