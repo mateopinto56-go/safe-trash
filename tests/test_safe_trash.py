@@ -76,6 +76,37 @@ class SafeTrash(Base):
                 self.assertTrue(home.is_symlink()); self.assertTrue(real.is_dir())
         self.assertEqual(self.run_cmd(BIN / "safe-trash", other).returncode, 0)  # another link to it is just a link
 
+    def test_a_folder_that_holds_home_is_refused(self):
+        top = self.tmp / "top"; home = top / "users" / "me"; home.mkdir(parents=True); (home / "keep").write_text("mine")
+        real = self.tmp / "disk" / "home"; real.mkdir(parents=True)
+        (top / "users" / "linked").symlink_to(real); (self.tmp / "way").mkdir(); (self.tmp / "way" / "in").symlink_to(top / "users")
+        (self.tmp / "alias").symlink_to(self.tmp)
+        cases = [(home, top), (home, top / "users"), (home, f"{top}//"), (home, f"{home}/../../../top"), (home, self.tmp / "alias" / "top"),
+                 (f"{home}/", top), (f"{top}/users/../users/me", top),
+                 (top / "users" / "linked", self.tmp / "disk"), (top / "users" / "linked", top),  # $HOME is a symlink: its target and the link itself
+                 (self.tmp / "way" / "in" / "me", top), (self.tmp / "way" / "in" / "me", self.tmp / "way"),  # a folder on the way to it is a symlink
+                 (self.tmp / "way" / "in" / "linked", top)]
+        if (self.tmp / "TOP").exists(): cases.append((home, self.tmp / "TOP"))  # the disk ignores case
+        for value, arg in cases:
+            with self.subTest(HOME=str(value), arg=str(arg)):
+                self.env["HOME"] = str(value)
+                r = self.run_cmd(BIN / "safe-trash", arg)
+                self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("refusing", r.stderr)
+                self.assertEqual((home / "keep").read_text(), "mine"); self.assertTrue(real.is_dir()); self.assertTrue((self.tmp / "way").is_dir())
+
+    def test_what_does_not_hold_home_is_still_moved(self):
+        home = self.tmp / "top" / "me"; home.mkdir(parents=True); self.env["HOME"] = str(home)
+        (self.tmp / "top" / "me2").mkdir(); (self.tmp / "to").mkdir(); (home / "old").mkdir()
+        (self.tmp / "link").symlink_to(self.tmp / "top")  # only the link moves, not the folder it points to
+        for path in (self.tmp / "top" / "me2", self.tmp / "to", home / "old", self.tmp / "link"):
+            r = self.run_cmd(BIN / "safe-trash", path)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse(os.path.lexists(path)); self.assertTrue(home.is_dir())
+        x = self.tmp / "x"; x.mkdir()
+        for value in ("top/me", "me", "/", str(self.tmp / "no" / "home")):  # odd values of $HOME do not hang it
+            with self.subTest(HOME=value):
+                r = subprocess.run([str(BIN / "safe-trash"), str(x)], cwd=self.tmp if value == "top/me" else self.tmp / "top", env=dict(self.env, HOME=value), capture_output=True, text=True, timeout=20)
+                if not x.exists(): x.mkdir()
+
     def test_symlink_target_untouched(self):
         target = self.tmp / "t.txt"; target.write_text("keep")
         link = self.tmp / "l"; link.symlink_to(target)
@@ -566,6 +597,14 @@ class Sweep(Base):
             self.skipTest("case-sensitive file system")
         r = subprocess.run([str(BIN / "safe-trash"), str(self.tmp / "HOME")], env=dict(self.env, HOME=str(home)), capture_output=True, text=True)
         self.assertEqual(r.returncode, 1, r.stdout); self.assertTrue(home.exists())
+
+    def test_registered_folder_that_holds_home_is_kept(self):
+        proj = self.tmp / "proj"; home = proj / "box" / "me"; home.mkdir(parents=True); self.env["HOME"] = str(home)
+        listed = self.tmp / "list.json"
+        self.assertEqual(self.run_cmd(BIN / "ownership-sweep", "register", proj, proj / "box", "--owner", "w", "--kind", "disposable").returncode, 0)
+        self.assertEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", listed).returncode, 0)
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", listed)
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("refusing", r.stderr); self.assertIn("applied 0 of 1", r.stdout); self.assertTrue(home.is_dir())
 
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)

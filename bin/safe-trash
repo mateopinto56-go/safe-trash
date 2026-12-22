@@ -5,7 +5,7 @@
 #   SAFE_TRASH_LOG  log file (default: <parent of SAFE_TRASH_DIR>/safe-trash.log;
 #                   on macOS with the default destination that is ~/safe-trash.log)
 # The log line is written before the move: if it cannot be written, nothing is moved. A failed move adds a "not moved" or "partly moved" line naming the same destination.
-# Symlinks are moved as links (the target is never touched). Refuses "/", "." , ".." and $HOME.
+# Symlinks are moved as links (the target is never touched). Refuses "/", "." , "..", $HOME and any folder that holds $HOME.
 # Exit codes: 0 everything was moved, 1 something was not, 2 no path given.
 # On Linux a freedesktop .trashinfo file is written next to each item when the destination is a Trash "files" folder.
 set -u
@@ -24,6 +24,14 @@ mkdir -p -- "$DEST" "$(dirname -- "$LOG")" || exit 1
 HOME_REAL=$(cd -- "$HOME" && pwd -P)
 h=$HOME; while [ "${h%/}" != "$h" ]; do h=${h%/}; done
 HOME_LINK="$(cd -- "$(dirname -- "${h:-/}")" && pwd -P)/${h##*/}"  # $HOME itself may be a symlink
+holds_home() {  # is "$1" the home folder, or a folder above it? Also above a symlink that $HOME goes through
+  local q
+  for q in "$HOME_REAL" "$HOME_LINK" "$h"; do
+    # -ef also catches another spelling on case-insensitive disks
+    while [ -n "$q" ]; do [ "$1" -ef "$q" ] && return 0; case "$q" in */*) q=${q%/*} ;; *) break ;; esac; done
+  done
+  return 1
+}
 record() { printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG"; }
 fails=0; n=0
 for p in "$@"; do
@@ -39,8 +47,8 @@ for p in "$@"; do
   dir=$(cd -- "$pdir" && pwd -P && echo x) || { fails=$((fails+1)); continue; }
   dir=${dir%x}; dir=${dir%$'\n'}  # sentinel keeps a trailing newline in the directory name
   abs="$dir/$base"
-  # -ef also catches another spelling of $HOME on case-insensitive disks; any other symlink to it is just a link
-  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ] || [ "$abs" = "$HOME_LINK" ] || { [ ! -L "$abs" ] && [ "$abs" -ef "$HOME_REAL" ]; }; then
+  # any other symlink to $HOME, or to a folder above it, is just a link
+  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ] || [ "$abs" = "$HOME_LINK" ] || { [ ! -L "$abs" ] && holds_home "$abs"; }; then
     echo "safe-trash: refusing to trash $abs" >&2; fails=$((fails+1)); continue
   fi
   n=$((n+1))
