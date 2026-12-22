@@ -544,6 +544,17 @@ class Sweep(Base):
         proj = self.tmp / "proj"; (proj / "out" / "sub").mkdir(parents=True); (proj / "out" / "sub" / "draft.txt").write_text("x")
         self.assertEqual(self.propose(proj, (proj / "out", "deliverable"), (proj / "out" / "sub" / "draft.txt", "disposable")), [])
 
+    def test_dot_dot_after_a_link_means_what_the_system_means(self):
+        proj = self.tmp.resolve() / "proj"; (proj / "deep" / "dir").mkdir(parents=True); (proj / "link").symlink_to("deep/dir"); (proj / "a").mkdir()
+        (proj / "x").write_text("somebody else's"); (proj / "deep" / "x").write_text("the worker's"); (proj / "b").mkdir()
+        rows = self.propose(proj, (f"{proj}/link/../x", "disposable"), (f"{proj}/a/../b/", "disposable"))
+        self.assertEqual([r["path"] for r in rows], [str(proj / "deep" / "x"), str(proj / "b")])
+        r = self.run_cmd(BIN / "safe-trash", f"{proj}/link/../x"); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((proj / "x").exists()); self.assertFalse((proj / "deep" / "x").exists())
+        (self.tmp / "else" / "dir").mkdir(parents=True); (self.tmp / "else" / "x").write_text("x"); (proj / "out").symlink_to(self.tmp.resolve() / "else" / "dir")
+        r = self.run_cmd(BIN / "ownership-sweep", "register", proj, f"{proj}/out/../x", "--owner", "w", "--kind", "disposable")
+        self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("outside", r.stderr)
+
     def test_disposable_inside_a_folder_a_deliverable_links_to_is_not_proposed(self):
         proj = self.tmp / "proj"; (proj / "dist").mkdir(parents=True); (proj / "build").mkdir(); (proj / "build" / "app.bin").write_text("x")
         (proj / "dist" / "link").symlink_to("../build")
