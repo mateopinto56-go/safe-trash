@@ -44,6 +44,10 @@ for p in "$@"; do
     # without a working iconv the result is empty, which would drop the file into DEST under its own name
     case "$short" in "${name%"$base"}"*) name=$short ;; *) name="${name%"$base"}long-name" ;; esac
   fi
+  # mv -n can exit 0 without moving onto an existing file (macOS), and moves INTO an existing directory
+  if [ -e "$DEST/$name" ] || [ -L "$DEST/$name" ]; then
+    echo "safe-trash: $DEST/$name already exists, not moving $abs" >&2; fails=$((fails+1)); continue
+  fi
   if mv -n -- "$abs" "$DEST/$name"; then
     la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; la=${la//$'\r'/\\r}
     ln_=${DEST//$'\n'/\\n}; ln_=${ln_//$'\t'/\\t}; ln_=${ln_//$'\r'/\\r}

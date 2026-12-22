@@ -357,6 +357,16 @@ class Sweep(Base):
         self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse(f.exists())
         self.assertEqual(sorted(p.read_text() for p in trash.iterdir()), ["new", "old"])
 
+    def test_occupied_destination_is_not_reported_as_trashed(self):
+        env = self.fake_tool("date", "echo 20260101-000000")
+        trash = self.tmp / "trash" / "files"; trash.mkdir(parents=True)
+        for make in ('echo old > "$t"', 'mkdir "$t"', 'ln -s nowhere "$t"'):
+            f = self.tmp / "a.txt"; f.write_text("new")
+            # exec keeps the PID, so the name safe-trash is going to pick is known in advance
+            script = 't="$2/20260101-000000-$$-1-a.txt"; ' + make + '; exec "$1" "$3"'
+            r = subprocess.run(["bash", "-c", script, "_", str(BIN / "safe-trash"), str(trash), str(f)], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stdout); self.assertEqual(f.read_text(), "new")
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
