@@ -316,6 +316,17 @@ class Sweep(Base):
         self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((proj / "tmp").exists())
         self.assertEqual(len(list((self.tmp / "trash" / "files").iterdir())), 2)
 
+    def test_apply_order_ignores_unicode_spelling_length(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        long_form, short_form = proj / ("e\u0301" * 5), proj / ("\u00e9" * 5)
+        long_form.mkdir(); (long_form / "a").write_text("x")
+        if not short_form.exists():
+            self.skipTest("file system keeps Unicode forms apart")
+        lst = self.tmp / "l.json"
+        lst.write_text(json.dumps(self.propose(proj, (long_form, "disposable"), (short_form / "a", "disposable"))))
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse(long_form.exists())
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
