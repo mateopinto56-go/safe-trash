@@ -17,7 +17,7 @@ case "${1:-}" in -h|--help)
 esac
 [ "${1:-}" = "--" ] && shift
 [ $# -eq 0 ] && { echo "$usage" >&2; exit 2; }
-mkdir -p -- "$DEST" || exit 1
+mkdir -p -- "$DEST" "$(dirname -- "$LOG")" || exit 1
 HOME_REAL=$(cd -- "$HOME" && pwd -P)
 fails=0; n=0
 for p in "$@"; do

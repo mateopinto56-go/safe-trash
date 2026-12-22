@@ -20,6 +20,13 @@ class SafeTrash(Base):
         self.assertEqual(len(list((self.tmp / "trash" / "files").iterdir())), 1)
         self.assertTrue((self.tmp / "trash" / "safe-trash.log").read_text().strip())
 
+    def test_log_folder_is_created(self):
+        f = self.tmp / "a.txt"; f.write_text("x")
+        self.env["SAFE_TRASH_LOG"] = str(self.tmp / "new" / "dir" / "trash.log")
+        r = self.run_cmd(BIN / "safe-trash", f)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(str(f.name), Path(self.env["SAFE_TRASH_LOG"]).read_text())
+
     def test_symlink_target_untouched(self):
         target = self.tmp / "t.txt"; target.write_text("keep")
         link = self.tmp / "l"; link.symlink_to(target)
