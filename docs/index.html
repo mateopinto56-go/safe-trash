@@ -46,7 +46,7 @@ export PATH="$PWD/bin:$PATH"</code></pre>
   <pre><code>ownership-sweep register ./myproject ./myproject/tmp --owner worker-1 --kind disposable
 ownership-sweep sweep ./myproject --days 7 --json proposals.json
 ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json</code></pre>
-  <p>Workers register what they create as <code>disposable</code> or <code>deliverable</code>. The sweep only proposes old disposable paths inside the project; applying needs the reviewed list and still goes through <code>safe-trash</code>. Applying a folder moves everything inside it, also files nobody registered.</p>
+  <p>Workers register what they create as <code>disposable</code> or <code>deliverable</code>. The sweep only proposes old disposable paths inside the project; applying needs the reviewed list and still goes through <code>safe-trash</code>. If anything in a folder was added or changed after it was registered, the folder is kept, with a warning.</p>
 
   <footer>MIT licensed · <a href="https://github.com/mateopinto56-go/safe-trash">Source on GitHub</a></footer>
 </main>
