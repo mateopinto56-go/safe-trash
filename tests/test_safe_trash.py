@@ -148,7 +148,7 @@ class Hostile(Base):
     def test_help_prints_usage(self):
         for flag in ("--help", "-h"):
             r = self.run_cmd(BIN / "safe-trash", flag)
-            self.assertEqual(r.returncode, 0, flag); self.assertIn("usage", r.stdout)
+            self.assertEqual(r.returncode, 0, flag); self.assertIn("usage", r.stdout); self.assertIn("Exit codes: 0", r.stdout)
 
     def test_bare_double_dash_is_usage_error(self):
         r = self.run_cmd(BIN / "safe-trash", "--")

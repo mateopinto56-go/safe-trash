@@ -6,7 +6,7 @@
 
 `safe-trash` solo acepta rutas, no opciones de `rm` como `-rf`. No hay un comando para restaurar: para recuperar algo, busca su ruta original en el registro y devuélvelo a su sitio.
 
-- `bin/safe-trash`: mueve archivos o carpetas a la papelera en vez de borrarlos. Nombres únicos, una línea de registro por elemento (registro por defecto: `~/safe-trash.log` en macOS, `~/.local/share/Trash/safe-trash.log` en Linux), un archivo `.trashinfo` en Linux, los enlaces simbólicos se mueven como enlaces y rechaza `/`, `.`, `..`, nombres vacíos y `$HOME` (también con barras finales). Los nombres que empiezan por `-` se tratan con seguridad.
+- `bin/safe-trash`: mueve archivos o carpetas a la papelera en vez de borrarlos. Nombres únicos, una línea de registro por elemento (registro por defecto: `~/safe-trash.log` en macOS, `~/.local/share/Trash/safe-trash.log` en Linux), un archivo `.trashinfo` en Linux, los enlaces simbólicos se mueven como enlaces y rechaza `/`, `.`, `..`, nombres vacíos y `$HOME` (también con barras finales). Los nombres que empiezan por `-` se tratan con seguridad. Códigos de salida: `0` se movió todo, `1` algo no se movió, `2` no diste ninguna ruta.
 - `bin/ownership-sweep`: cada proceso registra lo que crea (`disposable` o `deliverable`). El barrido solo *propone* rutas desechables antiguas dentro del proyecto; aplicar exige una lista revisada y pasa por `safe-trash`.
 
 Sitio de documentación: <https://mateopinto56-go.github.io/safe-trash/>
