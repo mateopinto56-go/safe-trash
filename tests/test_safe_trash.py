@@ -43,7 +43,17 @@ class SafeTrash(Base):
         self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 1)
         self.assertTrue(f.exists())
         lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
-        self.assertEqual(lines[-1].split("\t")[1:], [str(f.resolve()), "not moved"])
+        self.assertEqual(lines[-1].split("\t")[1:], [str(f.resolve()), "not moved: " + lines[-2].split("\t")[2]])
+
+    def test_move_that_copied_before_failing_is_not_logged_as_not_moved(self):
+        f = self.tmp / "a.txt"; f.write_text("x")
+        fake = self.tmp / "fake"; fake.mkdir()
+        (fake / "mv").write_text('#!/bin/sh\ncp -- "$3" "$4"\nexit 1\n'); (fake / "mv").chmod(0o755)
+        self.env["PATH"] = f"{fake}{os.pathsep}{os.environ['PATH']}"
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 1)
+        self.assertEqual(len(list((self.tmp / "trash" / "files").iterdir())), 1)
+        lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
+        self.assertEqual(lines[-1].split("\t")[1:], [str(f.resolve()), "partly moved, check both: " + lines[-2].split("\t")[2]])
 
     def test_trashing_the_log_or_its_folder_is_still_recorded(self):
         logs = self.tmp / "logs"; log = logs / "trash.log"; logs.mkdir()
