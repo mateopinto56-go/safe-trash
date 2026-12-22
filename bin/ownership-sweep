@@ -194,6 +194,7 @@ def sweep(a):
         """What is at a path that nobody registered as it is now. Raises OSError if any of it cannot be read."""
         return [path + rel for rel, state in contents(path).items() if state not in known.get(path + rel, [])]
     proposals = []
+    ids, ways = {}, {}  # what each proposal is and what leads to it: it can be gone when the list has been read
     for path, e in latest.items():
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
             continue
@@ -213,6 +214,7 @@ def sweep(a):
             print(f"kept {path}: {len(unknown)} item(s) not registered as they are now, such as {unknown[0]!r}; "
                   "if all of it can go, register it again", file=sys.stderr)
             continue
+        ids[path], ways[path] = (st.st_dev, st.st_ino), held_by(path)
         proposals.append({"path": path, "ts": e["ts"], "owner": e.get("owner", ""), "note": e.get("note", "")})
     if a.apply:
         if not a.only_list:
@@ -224,9 +226,8 @@ def sweep(a):
             print(f"kept {path}: registered again after the list was made, run sweep again", file=sys.stderr)
         # moving a folder would also take what the reviewer removed from the list
         left_out = [x["path"] for x in proposals if x["path"] not in allowed]
-        kept = set().union(*map(held_by, left_out))
-        todo = [p for p in (x["path"] for x in proposals if x["path"] in allowed)
-                if (os.lstat(p).st_dev, os.lstat(p).st_ino) not in kept]
+        kept = set().union(*(ways[p] | held_by(p) for p in left_out))
+        todo = [x["path"] for x in proposals if x["path"] in allowed and ids[x["path"]] not in kept]
         failed = 0
         for path in sorted(todo, key=lambda p: p.count(os.sep), reverse=True):  # children before their folder
             # moving the earlier paths takes time: look again right before each move
