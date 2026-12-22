@@ -12,7 +12,7 @@ Sitio de documentación: <https://mateopinto56-go.github.io/safe-trash/>
 ## Instalación
 
 ```sh
-git clone <este repositorio> && cd safe-trash
+git clone https://github.com/mateopinto56-go/safe-trash.git && cd safe-trash
 chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
