@@ -24,7 +24,12 @@ Requiere bash y Python 3.8+ (solo biblioteca estándar). Configuración: `exampl
 ```sh
 safe-trash build/ old.log
 ownership-sweep register ./myproject ./myproject/tmp --owner worker-1 --kind disposable
-ownership-sweep sweep ./myproject --days 7 --json proposals.json   # revisa la lista
+ownership-sweep sweep ./myproject --days 7 --json proposals.json
+```
+
+Revisa la lista de `proposals.json`. Después, aplícala:
+
+```sh
 ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 ```
 
