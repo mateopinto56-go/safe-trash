@@ -250,6 +250,12 @@ class Sweep(Base):
             self.assertEqual(r.returncode, 2, days + r.stdout)
             self.assertIn("--days", r.stderr)
 
+    def test_sourcing_the_example_config_exports_the_variables(self):
+        cfg = BIN.parent / "examples" / "config.example.env"
+        r = subprocess.run(["bash", "-c", '. "$1" && env', "bash", str(cfg)], env={"HOME": str(self.tmp), "PATH": os.environ["PATH"]}, capture_output=True, text=True)
+        self.assertIn(f"SAFE_TRASH_DIR={self.tmp}/.local/share/Trash/files", r.stdout)
+        self.assertIn(f"SAFE_TRASH_LOG={self.tmp}/.local/share/Trash/safe-trash.log", r.stdout)
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
