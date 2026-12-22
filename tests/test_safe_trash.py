@@ -346,6 +346,20 @@ class Sweep(Base):
         sweep(new, 0, "--apply", "--only-list", lst)
         self.assertTrue(new.exists()); self.assertFalse((proj / "tmp" / "old.txt").exists())
 
+    def test_folder_is_kept_when_something_inside_was_left_out_of_the_list(self):
+        proj = self.tmp / "proj"; (proj / "tmp").mkdir(parents=True)
+        keep = proj / "tmp" / "keep.txt"; keep.write_text("x"); go = proj / "tmp" / "go.txt"; go.write_text("x")
+        rows = self.propose(proj, *((p, "disposable") for p in (proj / "tmp", keep, go)))
+        lst = self.tmp / "l.json"
+        def apply(items):
+            lst.write_text(json.dumps(items))
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        apply([x for x in rows if not x["path"].endswith("keep.txt")])
+        self.assertTrue(keep.exists()); self.assertFalse(go.exists())
+        apply(rows)
+        self.assertFalse((proj / "tmp").exists())
+
     def test_disposable_inside_a_deliverable_folder_is_not_proposed(self):
         proj = self.tmp / "proj"; (proj / "out" / "sub").mkdir(parents=True); (proj / "out" / "sub" / "draft.txt").write_text("x")
         self.assertEqual(self.propose(proj, (proj / "out", "deliverable"), (proj / "out" / "sub" / "draft.txt", "disposable")), [])

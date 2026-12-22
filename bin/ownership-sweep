@@ -8,7 +8,7 @@
 Each worker records what it creates in <project_dir>/.ledger/ownership.jsonl. 'sweep' only PROPOSES
 disposable entries older than --days. Applying requires an explicit reviewed list and moves items
 through safe-trash (never rm). Deliverables are never proposed, nor is an old folder that still
-holds something registered within --days.
+holds something registered within --days. A listed folder is kept if a proposal inside it is not listed.
 """
 import argparse, json, os, stat, subprocess, sys, time
 from pathlib import Path
@@ -154,7 +154,10 @@ def sweep(a):
         if not a.only_list:
             sys.exit("--apply needs --only-list with a reviewed list")
         allowed = read_only_list(a.only_list)
-        todo = [x["path"] for x in proposals if x["path"] in allowed]
+        # moving a folder would also take what the reviewer removed from the list
+        left_out = [x["path"] for x in proposals if x["path"] not in allowed]
+        todo = [x["path"] for x in proposals if x["path"] in allowed
+                and not any(p.startswith(x["path"] + os.sep) for p in left_out)]
         failed = 0
         for path in sorted(todo, key=lambda p: p.count(os.sep), reverse=True):  # children before their folder
             if subprocess.run([str(HERE / "safe-trash"), path]).returncode != 0:
