@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>safe-trash: recoverable deletion for scripts</title>
-<meta name="description" content="Move files to the trash instead of deleting them, and clean up only what a worker created. Bash and Python standard library.">
+<meta name="description" content="Move files to the trash instead of deleting them, with a log of where each one came from. Bash and Python standard library.">
 <style>
   :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fbfbf8; --muted: #5f5f5a; --code: #efeee8; --accent: #8a3b12; }
   @media (prefers-color-scheme: dark) { :root { --fg: #ecebe6; --bg: #151514; --muted: #a3a29b; --code: #232321; --accent: #e59a6a; } }
@@ -25,7 +25,7 @@
 <body>
 <main>
   <h1>safe-trash</h1>
-  <p class="lede">Recoverable deletion for scripts and automated workers. Files go to the trash, never to <code>rm</code>, and cleanup only touches what a worker created.</p>
+  <p class="lede">Recoverable deletion for scripts and automated workers. Files go to the trash, never to <code>rm</code>, with a log of where each one came from. There is no restore command: you move the item back yourself.</p>
 
   <h2>Install</h2>
   <pre><code>git clone https://github.com/mateopinto56-go/safe-trash
@@ -42,13 +42,25 @@ export PATH="$PWD/bin:$PATH"</code></pre>
     <li>Symlinks are moved as links; names starting with <code>-</code> are handled safely.</li>
   </ul>
 
-  <h2>Clean up only what you own</h2>
+  <h2>Clean up old files that a worker registered</h2>
   <pre><code>ownership-sweep register ./myproject ./myproject/tmp --owner worker-1 --kind disposable
 ownership-sweep sweep ./myproject --days 7 --json proposals.json
 ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json</code></pre>
   <p>Workers register what they create as <code>disposable</code> or <code>deliverable</code>. The sweep only proposes old disposable paths inside the project; applying needs the reviewed list and still goes through <code>safe-trash</code>.</p>
 
-  <footer>MIT licensed · <a href="https://github.com/mateopinto56-go/safe-trash">Source on GitHub</a></footer>
+  <h2>Two data-loss bugs in earlier versions</h2>
+  <p>They are in <code>v0.1.0</code> and in any copy cloned before 22 December 2026. Both are fixed in <code>v0.1.1</code>. To update, run this inside your <code>safe-trash</code> folder:</p>
+  <pre><code>git fetch --tags &amp;&amp; git checkout v0.1.1</code></pre>
+  <ul>
+    <li><strong><code>safe-trash</code> could lose the original path.</strong> If the log could not be written (full disk, no permission), the item was still moved and reported as trashed. The file is in the trash; only the record of where it came from is missing. On Linux, also look in the <code>.trashinfo</code> file.</li>
+    <li><strong><code>ownership-sweep</code> could propose an old folder that held something recent or a deliverable.</strong> Applying that list moved the whole folder to the trash. Discard lists made with an earlier version and run <code>sweep</code> again. If you already applied one, look inside the trashed folders before you empty the trash.</li>
+  </ul>
+  <p>The README has <a href="https://github.com/mateopinto56-go/safe-trash#known-data-loss-bugs-in-earlier-versions">a command that lists the items with no recorded origin</a>.</p>
+
+  <h2>Before you apply a list</h2>
+  <p>Look inside each folder on it. Applying a folder moves everything in it, and <code>v0.1.1</code> does not notice a file that nobody registered. The other cases are under <a href="https://github.com/mateopinto56-go/safe-trash#known-limits">Known limits</a>.</p>
+
+  <footer>MIT licensed · <a href="https://github.com/mateopinto56-go/safe-trash">Source on GitHub</a> · <a href="https://github.com/mateopinto56-go/safe-trash/blob/main/README.es.md" lang="es" hreflang="es">Español</a></footer>
 </main>
 </body>
 </html>
