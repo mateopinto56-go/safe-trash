@@ -48,11 +48,12 @@ ownership-sweep sweep ./myproject --days 7 --json proposals.json
 ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json</code></pre>
   <p>Workers register what they create as <code>disposable</code> or <code>deliverable</code>. The sweep only proposes old disposable paths inside the project; applying needs the reviewed list and still goes through <code>safe-trash</code>.</p>
 
-  <h2>Two data-loss bugs in v0.1.0</h2>
-  <p>Both are fixed in <code>v0.1.1</code>. If you installed <code>v0.1.0</code>, update.</p>
+  <h2>Two data-loss bugs in earlier versions</h2>
+  <p>They are in <code>v0.1.0</code> and in any copy cloned before 22 December 2026. Both are fixed in <code>v0.1.1</code>. To update, run this inside your <code>safe-trash</code> folder:</p>
+  <pre><code>git fetch --tags &amp;&amp; git checkout v0.1.1</code></pre>
   <ul>
     <li><strong><code>safe-trash</code> could lose the original path.</strong> If the log could not be written (full disk, no permission), the item was still moved and reported as trashed. The file is in the trash; only the record of where it came from is missing. On Linux, also look in the <code>.trashinfo</code> file.</li>
-    <li><strong><code>ownership-sweep</code> could propose an old folder that held something recent or a deliverable.</strong> Applying that list moved the whole folder to the trash. Discard lists made with <code>v0.1.0</code> and run <code>sweep</code> again. If you already applied one, look inside the trashed folders before you empty the trash.</li>
+    <li><strong><code>ownership-sweep</code> could propose an old folder that held something recent or a deliverable.</strong> Applying that list moved the whole folder to the trash. Discard lists made with an earlier version and run <code>sweep</code> again. If you already applied one, look inside the trashed folders before you empty the trash.</li>
   </ul>
   <p>The README has <a href="https://github.com/mateopinto56-go/safe-trash#known-data-loss-bugs-in-earlier-versions">a command that lists the items with no recorded origin</a>.</p>
 
