@@ -3,6 +3,7 @@
 #   SAFE_TRASH_DIR  destination (default: ~/.Trash on macOS, ~/.local/share/Trash/files elsewhere)
 #   SAFE_TRASH_LOG  log file (default: <parent of SAFE_TRASH_DIR>/safe-trash.log;
 #                   on macOS with the default destination that is ~/safe-trash.log)
+# The log line is written before the move: if it cannot be written, nothing is moved. A failed move adds a "not moved" line.
 # Symlinks are moved as links (the target is never touched). Refuses "/", "." , ".." and $HOME.
 # On Linux a freedesktop .trashinfo file is written next to each item when the destination is a Trash "files" folder.
 set -u
@@ -19,6 +20,7 @@ esac
 [ $# -eq 0 ] && { echo "$usage" >&2; exit 2; }
 mkdir -p -- "$DEST" "$(dirname -- "$LOG")" || exit 1
 HOME_REAL=$(cd -- "$HOME" && pwd -P)
+record() { printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG"; }
 fails=0; n=0
 for p in "$@"; do
   # strip trailing slashes ("dir///" -> "dir"); an all-slash path becomes empty
@@ -49,11 +51,16 @@ for p in "$@"; do
   if [ -e "$DEST/$name" ] || [ -L "$DEST/$name" ]; then
     echo "safe-trash: $DEST/$name already exists, not moving $abs" >&2; fails=$((fails+1)); continue
   fi
+  la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; la=${la//$'\r'/\\r}
+  ln_=${DEST//$'\n'/\\n}; ln_=${ln_//$'\t'/\\t}; ln_=${ln_//$'\r'/\\r}
+  name_=${name//$'\n'/\\n}; name_=${name_//$'\t'/\\t}; name_=${name_//$'\r'/\\r}; ln_="$ln_/$name_"
+  # record first: a file must never reach the trash without its original path written down
+  if ! record "$la" "$ln_"; then
+    echo "safe-trash: cannot write $LOG, not moving $abs" >&2; fails=$((fails+1)); continue
+  fi
   if mv -n -- "$abs" "$DEST/$name"; then
-    la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; la=${la//$'\r'/\\r}
-    ln_=${DEST//$'\n'/\\n}; ln_=${ln_//$'\t'/\\t}; ln_=${ln_//$'\r'/\\r}
-    name_=${name//$'\n'/\\n}; name_=${name_//$'\t'/\\t}; name_=${name_//$'\r'/\\r}; ln_="$ln_/$name_"
-    printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$la" "$ln_" >> "$LOG"
+    # the log itself, or the folder it lives in, may be what was just moved: start a new one
+    [ -e "$LOG" ] || { mkdir -p -- "$(dirname -- "$LOG")" && record "$la" "$ln_"; }
     if [ "$(uname)" != "Darwin" ] && [ "$(basename -- "$DEST")" = "files" ]; then
       info="$(dirname -- "$DEST")/info"; mkdir -p -- "$info"
       enc=$(python3 -c 'import os, sys, urllib.parse; print(urllib.parse.quote(os.fsencode(sys.argv[1]), safe="/"))' "$abs" 2>/dev/null) \
@@ -62,6 +69,7 @@ for p in "$@"; do
     fi
     echo "trashed: $abs"
   else
+    record "$la" "not moved"  # corrects the line written above
     echo "safe-trash: could not move $abs" >&2; fails=$((fails+1))
   fi
 done

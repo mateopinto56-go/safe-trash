@@ -27,6 +27,33 @@ class SafeTrash(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(str(f.name), Path(self.env["SAFE_TRASH_LOG"]).read_text())
 
+    def test_unwritable_log_leaves_the_file_in_place(self):
+        f = self.tmp / "a.txt"; f.write_text("x")
+        self.env["SAFE_TRASH_LOG"] = str(self.tmp / "folder"); (self.tmp / "folder").mkdir()
+        r = self.run_cmd(BIN / "safe-trash", f)
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertNotIn("trashed:", r.stdout)
+        self.assertEqual(f.read_text(), "x")
+        self.assertEqual(list((self.tmp / "trash" / "files").iterdir()), [])
+
+    def test_failed_move_is_corrected_in_the_log(self):
+        f = self.tmp / "a.txt"; f.write_text("x")
+        fake = self.tmp / "fake"; fake.mkdir()
+        (fake / "mv").write_text("#!/bin/sh\nexit 1\n"); (fake / "mv").chmod(0o755)
+        self.env["PATH"] = f"{fake}{os.pathsep}{os.environ['PATH']}"
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 1)
+        self.assertTrue(f.exists())
+        lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
+        self.assertEqual(lines[-1].split("\t")[1:], [str(f.resolve()), "not moved"])
+
+    def test_trashing_the_log_or_its_folder_is_still_recorded(self):
+        logs = self.tmp / "logs"; log = logs / "trash.log"; logs.mkdir()
+        self.env["SAFE_TRASH_LOG"] = str(log)
+        for item in (log, logs):
+            log.write_text("")
+            r = self.run_cmd(BIN / "safe-trash", item)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual([l.split("\t")[1] for l in log.read_text().splitlines()], [str(item.resolve())])
+
     def test_symlink_target_untouched(self):
         target = self.tmp / "t.txt"; target.write_text("keep")
         link = self.tmp / "l"; link.symlink_to(target)
