@@ -7,9 +7,10 @@
 
 Each worker records what it creates in <project_dir>/.ledger/ownership.jsonl. 'sweep' only PROPOSES
 disposable entries older than --days. Applying requires an explicit reviewed list and moves items
-through safe-trash (never rm). Deliverables are never proposed.
+through safe-trash (never rm). Deliverables are never proposed, nor is an old folder that still
+holds something registered within --days. A listed folder is kept if a proposal inside it is not listed.
 """
-import argparse, json, os, subprocess, sys, time
+import argparse, json, os, stat, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -41,6 +42,52 @@ def resolve(path):
     """Absolute path with its directory resolved; a symlink stays the link itself."""
     return os.path.join(os.path.realpath(os.path.dirname(os.path.abspath(path))), os.path.basename(os.path.abspath(path)))
 
+def held_by(path):
+    """(device, inode) of every file, folder and symlink gone through to reach an absolute path.
+    Compared by inode because another spelling (case, Unicode form) can name the same one."""
+    seen, done, parts, links = set(), os.sep, path.split(os.sep), 0
+    while parts:
+        part = parts.pop(0)
+        if part in ("", "."):
+            continue
+        if part == "..":
+            done = os.path.dirname(done)
+            continue
+        step = os.path.join(done, part)
+        try:
+            st = os.lstat(step)
+        except OSError:
+            break
+        seen.add((st.st_dev, st.st_ino))
+        if not stat.S_ISLNK(st.st_mode):
+            done = step
+            continue
+        links += 1
+        if links > 40:  # a symlink loop
+            break
+        target = os.readlink(step)
+        if os.path.isabs(target):
+            done = os.sep
+        parts = target.split(os.sep) + parts
+    return seen
+
+def held_by_deliverable(path, root):
+    """held_by the deliverable itself and, for a folder, by each symlink inside it, also
+    inside the folders of the project that those symlinks lead to. Also returns those folders."""
+    seen, todo, visited = held_by(path), [path], set()
+    while todo:
+        for folder, dirs, files in os.walk(todo.pop()):
+            for name in dirs + files:
+                link = os.path.join(folder, name)
+                if not os.path.islink(link):
+                    continue
+                seen |= held_by(link)
+                target = os.path.realpath(link)
+                if target not in visited and (target + os.sep).startswith(root + os.sep) and os.path.isdir(target):
+                    visited.add(target)
+                    todo.append(target)
+    return seen, visited
+
 def register(a):
     if not resolve(a.path).startswith(os.path.realpath(a.project) + os.sep):
         print(f"ownership-sweep: refusing {a.path}: outside {a.project}, so it could never be swept", file=sys.stderr)
@@ -69,26 +116,50 @@ def read_only_list(name):
 
 def sweep(a):
     root = os.path.realpath(a.project)
+    if not a.days >= 0:  # also rejects nan, which would make every entry look old
+        print("ownership-sweep: --days must be 0 or more", file=sys.stderr)
+        sys.exit(2)
     cutoff = time.time() - a.days * 86400
     latest = {}  # one entry per path: the newest registration wins
-    for e in read_entries(a.project):
+    entries = read_entries(a.project)
+    for e in entries:
         path = resolve(e["path"])
         if path not in latest or e["ts"] >= latest[path]["ts"]:
             latest[path] = e
+    held = set()
+    kept_folders = set()  # deliverable folders: everything inside them is part of the deliverable
+    # the path as registered keeps the folder symlinks that resolve() drops
+    for p, raw in {(resolve(e["path"]), os.path.abspath(e["path"])) for e in entries}:
+        if latest[p]["ts"] > cutoff:  # even if not visible: it may be in a folder we cannot open
+            held |= held_by(p) | held_by(raw)  # still in use: keep every folder that leads to it
+        if latest[p]["kind"] == "deliverable" and os.path.lexists(p):
+            seen, linked = held_by_deliverable(p, root)
+            held |= seen | held_by(raw)
+            for folder in linked | ({p} if os.path.isdir(p) else set()):
+                st = os.stat(folder)
+                kept_folders.add((st.st_dev, st.st_ino))
     proposals = []
     for path, e in latest.items():
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
             continue
         if not path.startswith(root + os.sep):
             continue  # never propose anything outside the project
+        st = os.lstat(path)
+        if (st.st_dev, st.st_ino) in held:
+            continue  # trashing it would take or break a deliverable or something recent
+        if any((d.st_dev, d.st_ino) in kept_folders for d in (os.stat(f) for f in Path(path).parents)):
+            continue  # it lives inside a deliverable folder
         proposals.append({"path": path, "owner": e.get("owner", ""), "note": e.get("note", "")})
     if a.apply:
         if not a.only_list:
             sys.exit("--apply needs --only-list with a reviewed list")
         allowed = read_only_list(a.only_list)
-        todo = [x["path"] for x in proposals if x["path"] in allowed]
+        # moving a folder would also take what the reviewer removed from the list
+        left_out = [x["path"] for x in proposals if x["path"] not in allowed]
+        todo = [x["path"] for x in proposals if x["path"] in allowed
+                and not any(p.startswith(x["path"] + os.sep) for p in left_out)]
         failed = 0
-        for path in todo:
+        for path in sorted(todo, key=lambda p: p.count(os.sep), reverse=True):  # children before their folder
             if subprocess.run([str(HERE / "safe-trash"), path]).returncode != 0:
                 print(f"failed to trash {path}", file=sys.stderr)
                 failed += 1

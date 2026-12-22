@@ -12,7 +12,7 @@ Docs site: <https://mateopinto56-go.github.io/safe-trash/>
 ## Install
 
 ```sh
-git clone <this repo> && cd safe-trash
+git clone https://github.com/mateopinto56-go/safe-trash.git && cd safe-trash
 chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
@@ -27,6 +27,34 @@ ownership-sweep register ./myproject ./myproject/tmp --owner worker-1 --kind dis
 ownership-sweep sweep ./myproject --days 7 --json proposals.json   # review the list
 ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 ```
+
+`build/`, `old.log` and `./myproject` are placeholders for your own paths. `sweep` only proposes disposable entries registered more than `--days` days ago: right after `register`, `--days 7` writes an empty list (`[]`) to `proposals.json` and prints nothing. To try it on something you just registered, use `--days 0` in both `sweep` commands.
+
+## Known data-loss bugs in earlier versions
+
+`v0.1.0`, and `main` before this fix, have two bugs. Update to the latest version.
+
+- **`safe-trash` could lose the original path.** If the log could not be written (full disk, no permission), the item was still moved to the trash and reported as trashed. The file is in the trash; only its origin is missing. On Linux, also look in the `.trashinfo` file. To list the items without a recorded origin, set both variables to your own paths (on Linux: `$HOME/.local/share/Trash/files` and `$HOME/.local/share/Trash/safe-trash.log`):
+
+  ```sh
+  trash="$HOME/.Trash" log="$HOME/safe-trash.log"
+  for f in "$trash"/[0-9]*-[0-9]*-*; do grep -qF -- "${f##*/}" "$log" || printf 'no origin recorded: %s\n' "$f"; done
+  ```
+
+  If the output shows the pattern itself (`[0-9]*-…`) or `no matches found`, the trash has no such items or your terminal is not allowed to read it.
+
+- **`ownership-sweep` could propose an old folder that held something recent or a deliverable.** Applying that list moved the whole folder to the trash. Discard lists made with an earlier version and run `sweep` again. If you already applied one, look inside the trashed folders before you empty the trash.
+
+## Known limits
+
+Not fixed yet. Check the contents of each folder before you apply a list. `ownership-sweep` can still propose an old folder, and applying the list moves everything inside it, when:
+
+- it holds a recent file that nobody registered, or one registered only in the `.ledger` of a subproject;
+- the ledger line of the recent item is damaged or its `ts` is not a valid number (a damaged line is skipped with a warning, and the exit code is still 0);
+- it holds an old deliverable inside a subfolder you have no permission to open;
+- it was registered long ago and is inside a folder registered recently: registering a folder does not protect older entries inside it.
+
+`safe-trash` prints `trashed:` if `mv` reports success without moving the item; the item then stays where it was. In the log, a line break in a name and a literal `\n` look the same.
 
 ## Tests
 

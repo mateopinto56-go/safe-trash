@@ -3,6 +3,7 @@
 #   SAFE_TRASH_DIR  destination (default: ~/.Trash on macOS, ~/.local/share/Trash/files elsewhere)
 #   SAFE_TRASH_LOG  log file (default: <parent of SAFE_TRASH_DIR>/safe-trash.log;
 #                   on macOS with the default destination that is ~/safe-trash.log)
+# The log line is written before the move: if it cannot be written, nothing is moved. A failed move adds a "not moved" or "partly moved" line naming the same destination.
 # Symlinks are moved as links (the target is never touched). Refuses "/", "." , ".." and $HOME.
 # On Linux a freedesktop .trashinfo file is written next to each item when the destination is a Trash "files" folder.
 set -u
@@ -17,8 +18,11 @@ case "${1:-}" in -h|--help)
 esac
 [ "${1:-}" = "--" ] && shift
 [ $# -eq 0 ] && { echo "$usage" >&2; exit 2; }
-mkdir -p -- "$DEST" || exit 1
+mkdir -p -- "$DEST" "$(dirname -- "$LOG")" || exit 1
 HOME_REAL=$(cd -- "$HOME" && pwd -P)
+h=$HOME; while [ "${h%/}" != "$h" ]; do h=${h%/}; done
+HOME_LINK="$(cd -- "$(dirname -- "${h:-/}")" && pwd -P)/${h##*/}"  # $HOME itself may be a symlink
+record() { printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG"; }
 fails=0; n=0
 for p in "$@"; do
   # strip trailing slashes ("dir///" -> "dir"); an all-slash path becomes empty
@@ -29,19 +33,36 @@ for p in "$@"; do
   fi
   if [ ! -e "$q" ] && [ ! -L "$q" ]; then echo "safe-trash: not found: $p" >&2; fails=$((fails+1)); continue; fi
   case "$q" in */*) pdir=${q%/*}; [ -n "$pdir" ] || pdir=/ ;; *) pdir=. ;; esac
+  [ "$pdir" != - ] || pdir=./-  # "cd -- -" would still jump to $OLDPWD
   dir=$(cd -- "$pdir" && pwd -P && echo x) || { fails=$((fails+1)); continue; }
   dir=${dir%x}; dir=${dir%$'\n'}  # sentinel keeps a trailing newline in the directory name
   abs="$dir/$base"
-  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ]; then
+  # -ef also catches another spelling of $HOME on case-insensitive disks; any other symlink to it is just a link
+  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ] || [ "$abs" = "$HOME_LINK" ] || { [ ! -L "$abs" ] && [ "$abs" -ef "$HOME_REAL" ]; }; then
     echo "safe-trash: refusing to trash $abs" >&2; fails=$((fails+1)); continue
   fi
   n=$((n+1))
   name="$(date +%Y%m%d-%H%M%S)-$$-$n-$base"
+  # file names stop at 255 bytes; leave room for ".trashinfo" (the log keeps the full original path)
+  if [ "$(printf %s "$name" | wc -c)" -gt 240 ]; then
+    short=$(printf %s "$name" | head -c 240 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # -c drops a half-cut character
+    # without a working iconv the result is empty, which would drop the file into DEST under its own name
+    case "$short" in "${name%"$base"}"*) name=$short ;; *) name="${name%"$base"}long-name" ;; esac
+  fi
+  # mv -n can exit 0 without moving onto an existing file (macOS), and moves INTO an existing directory
+  if [ -e "$DEST/$name" ] || [ -L "$DEST/$name" ]; then
+    echo "safe-trash: $DEST/$name already exists, not moving $abs" >&2; fails=$((fails+1)); continue
+  fi
+  la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; la=${la//$'\r'/\\r}
+  ln_=${DEST//$'\n'/\\n}; ln_=${ln_//$'\t'/\\t}; ln_=${ln_//$'\r'/\\r}
+  name_=${name//$'\n'/\\n}; name_=${name_//$'\t'/\\t}; name_=${name_//$'\r'/\\r}; ln_="$ln_/$name_"
+  # record first: a file must never reach the trash without its original path written down
+  if ! record "$la" "$ln_"; then
+    echo "safe-trash: cannot write $LOG, not moving $abs" >&2; fails=$((fails+1)); continue
+  fi
   if mv -n -- "$abs" "$DEST/$name"; then
-    la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; la=${la//$'\r'/\\r}
-    ln_=${DEST//$'\n'/\\n}; ln_=${ln_//$'\t'/\\t}; ln_=${ln_//$'\r'/\\r}
-    name_=${name//$'\n'/\\n}; name_=${name_//$'\t'/\\t}; name_=${name_//$'\r'/\\r}; ln_="$ln_/$name_"
-    printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$la" "$ln_" >> "$LOG"
+    # the log itself, or the folder it lives in, may be what was just moved: start a new one
+    [ -e "$LOG" ] || { mkdir -p -- "$(dirname -- "$LOG")" && record "$la" "$ln_"; }
     if [ "$(uname)" != "Darwin" ] && [ "$(basename -- "$DEST")" = "files" ]; then
       info="$(dirname -- "$DEST")/info"; mkdir -p -- "$info"
       enc=$(python3 -c 'import os, sys, urllib.parse; print(urllib.parse.quote(os.fsencode(sys.argv[1]), safe="/"))' "$abs" 2>/dev/null) \
@@ -50,6 +71,9 @@ for p in "$@"; do
     fi
     echo "trashed: $abs"
   else
+    # across disks mv copies and then deletes: it can fail with the trash holding the only copy of some files
+    if [ -e "$DEST/$name" ] || [ -L "$DEST/$name" ]; then record "$la" "partly moved, check both: $ln_"
+    else record "$la" "not moved: $ln_"; fi
     echo "safe-trash: could not move $abs" >&2; fails=$((fails+1))
   fi
 done
