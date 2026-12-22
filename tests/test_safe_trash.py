@@ -241,6 +241,15 @@ class Sweep(Base):
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("warning", r.stderr)
         self.assertEqual(len((proj / ".ledger" / "ownership.jsonl").read_text().splitlines()), 1)
 
+    def test_negative_or_nan_days_is_rejected(self):
+        proj = self.tmp / "proj"; proj.mkdir()
+        f = proj / "fresh.txt"; f.write_text("x")
+        self.run_cmd(BIN / "ownership-sweep", "register", proj, f, "--owner", "w", "--kind", "disposable")
+        for days in ("-1", "nan"):
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", days)
+            self.assertEqual(r.returncode, 2, days + r.stdout)
+            self.assertIn("--days", r.stderr)
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 

@@ -69,6 +69,9 @@ def read_only_list(name):
 
 def sweep(a):
     root = os.path.realpath(a.project)
+    if not a.days >= 0:  # also rejects nan, which would make every entry look old
+        print("ownership-sweep: --days must be 0 or more", file=sys.stderr)
+        sys.exit(2)
     cutoff = time.time() - a.days * 86400
     latest = {}  # one entry per path: the newest registration wins
     for e in read_entries(a.project):
