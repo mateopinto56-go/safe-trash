@@ -334,6 +334,16 @@ class Sweep(Base):
         self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((work / "-" / "a.txt").exists())
         self.assertEqual((old / "a.txt").read_text(), "keep")
 
+    def test_very_long_name_is_trashed(self):
+        # two-byte letters at both offsets: one of them has a character across the cut
+        for i, name in enumerate(("a" * 250, "\u00e9" * 120, "a" + "\u00e9" * 120)):
+            f = self.tmp / name; f.write_text("x")
+            self.env["SAFE_TRASH_DIR"] = str(self.tmp / str(i) / "files")
+            r = subprocess.run([str(BIN / "safe-trash"), str(f)], env=dict(self.env, LC_ALL="C"), capture_output=True)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse(f.exists())
+            moved = os.listdir(os.fsencode(self.env["SAFE_TRASH_DIR"]))
+            self.assertEqual(len(moved), 1); moved[0].decode("utf-8")
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 
