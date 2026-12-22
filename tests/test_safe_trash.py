@@ -256,6 +256,18 @@ class Sweep(Base):
         self.assertIn(f"SAFE_TRASH_DIR={self.tmp}/.local/share/Trash/files", r.stdout)
         self.assertIn(f"SAFE_TRASH_LOG={self.tmp}/.local/share/Trash/safe-trash.log", r.stdout)
 
+    def propose(self, proj, *entries):
+        for path, kind in entries:
+            r = self.run_cmd(BIN / "ownership-sweep", "register", proj, path, "--owner", "w", "--kind", kind)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_folder_holding_a_deliverable_is_not_proposed(self):
+        proj = self.tmp / "proj"; (proj / "out").mkdir(parents=True); (proj / "out" / "report.txt").write_text("x")
+        self.assertEqual(self.propose(proj, (proj / "out", "disposable"), (proj / "out" / "report.txt", "deliverable")), [])
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 

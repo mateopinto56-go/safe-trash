@@ -78,8 +78,11 @@ def sweep(a):
         path = resolve(e["path"])
         if path not in latest or e["ts"] >= latest[path]["ts"]:
             latest[path] = e
+    kept = [p for p, e in latest.items() if e["kind"] == "deliverable" and os.path.lexists(p)]
     proposals = []
     for path, e in latest.items():
+        if any(k.startswith(path + os.sep) for k in kept):
+            continue  # trashing the folder would take the deliverable with it
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
             continue
         if not path.startswith(root + os.sep):
