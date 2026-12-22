@@ -525,6 +525,21 @@ class Sweep(Base):
         apply(rows)
         self.assertFalse((proj / "tmp").exists())
 
+    def test_what_was_left_out_keeps_its_folder_in_any_spelling(self):
+        tried = 0
+        for n, (folder, other) in enumerate((("out", "Out"), ("caf\u00e9", "cafe\u0301"))):
+            proj = self.tmp / f"spelling{n}"; keep = proj / folder / "keep.txt"; keep.parent.mkdir(parents=True); keep.write_text("x"); go = proj / "go.txt"; go.write_text("x")
+            if not (proj / other).exists(): continue  # this disk keeps both spellings apart
+            tried += 1
+            with self.subTest(folder):
+                rows = self.propose(proj, (proj / other, "disposable"), (keep, "disposable"), (go, "disposable")); self.assertEqual(len(rows), 3)
+                lst = self.tmp / "l.json"
+                for listed, kept in (([x for x in rows if not x["path"].endswith("keep.txt")], True), (rows, False)):
+                    lst.write_text(json.dumps(listed))
+                    self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+                    self.assertEqual(keep.exists(), kept); self.assertFalse(go.exists())
+        if not tried: self.skipTest("file system keeps both spellings apart")
+
     def test_disposable_inside_a_deliverable_folder_is_not_proposed(self):
         proj = self.tmp / "proj"; (proj / "out" / "sub").mkdir(parents=True); (proj / "out" / "sub" / "draft.txt").write_text("x")
         self.assertEqual(self.propose(proj, (proj / "out", "deliverable"), (proj / "out" / "sub" / "draft.txt", "disposable")), [])
