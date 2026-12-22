@@ -2,7 +2,9 @@ English | [Español](README.es.md)
 
 # safe-trash
 
-Recoverable deletion for scripts and automated workers, plus a small ownership ledger that lets you clean up only what a worker created.
+`safe-trash` moves files and folders to the trash instead of deleting them, and logs where each one came from. It is made for scripts and automated workers. A second tool, `ownership-sweep`, helps you clean up old files that a worker registered as disposable.
+
+`safe-trash` takes paths only, not `rm` options such as `-rf`. There is no restore command: to get something back, find its original path in the log and move it back.
 
 - `bin/safe-trash`: moves files or directories to the trash instead of deleting them. Unique names, a log line per item (default log: `~/safe-trash.log` on macOS, `~/.local/share/Trash/safe-trash.log` on Linux), a `.trashinfo` file on Linux, symlinks moved as links, refuses `/`, `.`, `..`, empty names and `$HOME` (also with trailing slashes). Names starting with `-` are handled safely.
 - `bin/ownership-sweep`: workers register what they create (`disposable` or `deliverable`). The sweep only *proposes* old disposable paths inside the project; applying needs an explicit reviewed list and goes through `safe-trash`.
