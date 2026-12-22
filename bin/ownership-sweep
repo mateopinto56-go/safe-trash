@@ -127,6 +127,7 @@ def register(a):
     if not os.path.lexists(a.path):
         print(f"ownership-sweep: warning: {a.path} does not exist yet", file=sys.stderr)
     found = {}
+    unclear = a.kind == "disposable" and not os.path.lexists(a.path) and os.path.lexists(resolve(a.path))
     if a.kind == "disposable":
         try:
             os.lstat(a.path)  # as written: "missing/../x" does not exist, even if x does
@@ -136,6 +137,8 @@ def register(a):
     p = ledger(a.project)
     p.parent.mkdir(parents=True, exist_ok=True)
     entry = {"ts": time.time(), "path": absolute(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or "", "contents": found}
+    if unclear:  # "missing/../x" when x is there: nobody can tell what was meant, so sweep keeps it
+        entry["unclear"] = True
     with p.open("a") as fh:
         fh.write(json.dumps(entry) + "\n")
     print("registered", entry["path"])
@@ -186,6 +189,10 @@ def sweep(a):
             for folder in linked | ({p} if os.path.isdir(p) else set()):
                 st = os.stat(folder)
                 kept_folders.add((st.st_dev, st.st_ino))
+    for p, e in latest.items():
+        if e.get("unclear") and os.path.lexists(p):
+            held |= held_by(p)
+            print(f"kept {p}: it was registered by a path that does not exist as written, register it again by its own path", file=sys.stderr)
     known = {}  # path -> its state in each old disposable registration that covers it
     for path, e in latest.items():
         if e["kind"] == "disposable" and e["ts"] <= cutoff and isinstance(e.get("contents"), dict):
