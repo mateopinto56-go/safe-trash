@@ -321,6 +321,14 @@ class Sweep(Base):
         self.assertEqual(names(old), ["link", "old.txt", "tmp", "today.txt"])  # everything is old
         self.assertEqual(names(sweep(new, 0)), ["link", "old.txt"])
         self.assertEqual(names(sweep(proj / "link" / "today.txt", 0)), ["old.txt"])  # reached through the link
+        priv = proj / "tmp" / "priv"; priv.mkdir(); (priv / "n").write_text("x"); priv.chmod(0)
+        try:
+            with self.subTest("recent file in a folder that cannot be opened"):
+                self.assertEqual(names(sweep(priv / "n", 0)), ["link", "old.txt"])
+        finally:
+            priv.chmod(0o755)
+        with self.subTest("registered today, not created yet"):
+            self.assertEqual(names(sweep(proj / "tmp" / "later.txt", 0)), ["link", "old.txt"])
         # a list reviewed before the recent file was registered must not take it either
         lst = self.tmp / "l.json"; lst.write_text(old)
         sweep(new, 0, "--apply", "--only-list", lst)
