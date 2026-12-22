@@ -6,10 +6,18 @@
 #                   on macOS with the default destination that is ~/safe-trash.log)
 # The log line is written before the move: if it cannot be written, nothing is moved. A failed move adds a "not moved" or "partly moved" line naming the same destination.
 # Symlinks are moved as links (the target is never touched). Refuses "/", "." , "..", $HOME and any folder that holds $HOME.
+# It protects in the same way the home folder that the system has for your user, whatever HOME says, and uses it when HOME is empty or not set.
 # Exit codes: 0 everything was moved, 1 something was not, 2 no path given.
 # On Linux a freedesktop .trashinfo file is written next to each item when the destination is a Trash "files" folder.
 set -u
 unset CDPATH  # a CDPATH entry would make "cd -- dir" print or change the resolved directory
+ACCOUNT=$(unset HOME; echo ~)  # without HOME, bash asks the system
+if [ -z "${HOME:-}" ]; then
+  if [ ! -d "$ACCOUNT" ] || [ "$ACCOUNT" -ef / ]; then
+    echo "safe-trash: HOME is not set and the system has no home folder for this user: set HOME. Nothing was moved" >&2; exit 1
+  fi
+  HOME=$ACCOUNT
+fi
 if [ -n "${SAFE_TRASH_DIR:-}" ]; then DEST="$SAFE_TRASH_DIR"
 elif [ "$(uname)" = "Darwin" ]; then DEST="$HOME/.Trash"
 else DEST="$HOME/.local/share/Trash/files"; fi
@@ -21,12 +29,20 @@ esac
 [ "${1:-}" = "--" ] && shift
 [ $# -eq 0 ] && { echo "$usage" >&2; exit 2; }
 mkdir -p -- "$DEST" "$(dirname -- "$LOG")" || exit 1
-HOME_REAL=$(cd -- "$HOME" && pwd -P)
-h=$HOME; while [ "${h%/}" != "$h" ]; do h=${h%/}; done
-HOME_LINK="$(cd -- "$(dirname -- "${h:-/}")" && pwd -P)/${h##*/}"  # $HOME itself may be a symlink
-holds_home() {  # is "$1" the home folder, or a folder above it? Also above a symlink that $HOME goes through
+homes=()
+for h in "$HOME" "$ACCOUNT"; do
+  while [ "${h%/}" != "$h" ]; do h=${h%/}; done
+  # the folder itself, the link if it is a symlink, and the path as written
+  homes+=("$(cd -P -- "${h:-/}" 2>/dev/null && pwd -P)" "$(cd -P -- "$(dirname -- "${h:-/}")" 2>/dev/null && pwd -P)/${h##*/}" "$h")
+done
+is_home() {
   local q
-  for q in "$HOME_REAL" "$HOME_LINK" "$h"; do
+  for q in "${homes[@]}"; do [ "$1" != "$q" ] || return 0; done
+  return 1
+}
+holds_home() {  # is "$1" a home folder, or a folder above it? Also above a symlink that the path of the home goes through
+  local q
+  for q in "${homes[@]}"; do
     # -ef also catches another spelling on case-insensitive disks
     while [ -n "$q" ]; do [ "$1" -ef "$q" ] && return 0; case "$q" in */*) q=${q%/*} ;; *) break ;; esac; done
   done
@@ -48,7 +64,7 @@ for p in "$@"; do
   dir=${dir%x}; dir=${dir%$'\n'}  # sentinel keeps a trailing newline in the directory name
   abs="$dir/$base"
   # any other symlink to $HOME, or to a folder above it, is just a link
-  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ] || [ "$abs" = "$HOME_LINK" ] || { [ ! -L "$abs" ] && holds_home "$abs"; }; then
+  if [ "$abs" = "/" ] || is_home "$abs" || { [ ! -L "$abs" ] && holds_home "$abs"; }; then
     echo "safe-trash: refusing to trash $abs" >&2; fails=$((fails+1)); continue
   fi
   n=$((n+1))

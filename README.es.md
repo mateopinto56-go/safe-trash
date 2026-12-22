@@ -6,7 +6,7 @@
 
 `safe-trash` solo acepta rutas, no opciones de `rm` como `-rf`. No hay un comando para restaurar: para recuperar algo, busca su ruta original en el registro y devuélvelo a su sitio.
 
-- `bin/safe-trash`: mueve archivos o carpetas a la papelera en vez de borrarlos. Nombres únicos, una línea de registro por elemento (registro por defecto: `~/safe-trash.log` en macOS, `~/.local/share/Trash/safe-trash.log` en Linux), un archivo `.trashinfo` en Linux, los enlaces simbólicos se mueven como enlaces y rechaza `/`, `.`, `..`, nombres vacíos, `$HOME` y cualquier carpeta que contenga `$HOME` (también con barras finales). Los nombres que empiezan por `-` se tratan con seguridad. Códigos de salida: `0` se movió todo, `1` algo no se movió, `2` no diste ninguna ruta.
+- `bin/safe-trash`: mueve archivos o carpetas a la papelera en vez de borrarlos. Nombres únicos, una línea de registro por elemento (registro por defecto: `~/safe-trash.log` en macOS, `~/.local/share/Trash/safe-trash.log` en Linux), un archivo `.trashinfo` en Linux, los enlaces simbólicos se mueven como enlaces y rechaza `/`, `.`, `..`, nombres vacíos, `$HOME` y cualquier carpeta que contenga `$HOME` (también con barras finales). La carpeta personal que el sistema tiene para tu usuario se protege igual, diga lo que diga `HOME`, y se usa si `HOME` está vacío o sin definir, como en algunas tareas programadas. Si tampoco la hay, no se mueve nada. Los nombres que empiezan por `-` se tratan con seguridad. Códigos de salida: `0` se movió todo, `1` algo no se movió, `2` no diste ninguna ruta.
 - `bin/ownership-sweep`: cada proceso registra lo que crea (`disposable` o `deliverable`). El barrido solo *propone* rutas desechables antiguas dentro del proyecto; aplicar exige una lista revisada y pasa por `safe-trash`.
 
 Sitio de documentación: <https://mateopinto56-go.github.io/safe-trash/>
@@ -54,7 +54,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 - **`ownership-sweep` podía llevarse archivos que nadie registró.** Al aplicar una carpeta se iba todo lo que tenía dentro, también lo que alguien añadió o editó después de registrarla, y un archivo nuevo con un nombre ya registrado también se iba. Ahora `register` anota lo que hay, y `sweep` conserva lo que no esté igual y lo avisa. Las entradas hechas con una versión anterior no tienen esa nota, así que se conservan: registra de nuevo esas rutas.
 
-- **`safe-trash` podía llevarse tu carpeta personal dentro de otra.** Rechazaba `$HOME`, pero no una carpeta que lo contiene, como `/data` si tu carpeta personal es `/data/users/me`. Si podías escribir ahí y la papelera estaba fuera de esa carpeta, se movía todo, también tu carpeta personal. Ahora rechaza todas las carpetas por encima de `$HOME`.
+- **`safe-trash` podía llevarse tu carpeta personal dentro de otra.** Rechazaba `$HOME`, pero no una carpeta que lo contiene, como `/data` si tu carpeta personal es `/data/users/me`. Si podías escribir ahí y la papelera estaba fuera de esa carpeta, se movía todo, también tu carpeta personal. Con `HOME` vacío pasaba lo mismo. Ahora rechaza todas las carpetas por encima de tu carpeta personal.
 
 ## Límites conocidos
 

@@ -6,7 +6,7 @@ English | [Español](README.es.md)
 
 `safe-trash` takes paths only, not `rm` options such as `-rf`. There is no restore command: to get something back, find its original path in the log and move it back.
 
-- `bin/safe-trash`: moves files or directories to the trash instead of deleting them. Unique names, a log line per item (default log: `~/safe-trash.log` on macOS, `~/.local/share/Trash/safe-trash.log` on Linux), a `.trashinfo` file on Linux, symlinks moved as links, refuses `/`, `.`, `..`, empty names, `$HOME` and any folder that holds `$HOME` (also with trailing slashes). Names starting with `-` are handled safely. Exit codes: `0` everything was moved, `1` something was not, `2` no path given.
+- `bin/safe-trash`: moves files or directories to the trash instead of deleting them. Unique names, a log line per item (default log: `~/safe-trash.log` on macOS, `~/.local/share/Trash/safe-trash.log` on Linux), a `.trashinfo` file on Linux, symlinks moved as links, refuses `/`, `.`, `..`, empty names, `$HOME` and any folder that holds `$HOME` (also with trailing slashes). The home folder that the system has for your user is protected in the same way, whatever `HOME` says, and it is used when `HOME` is empty or not set, as in some scheduled jobs. If there is none either, nothing is moved. Names starting with `-` are handled safely. Exit codes: `0` everything was moved, `1` something was not, `2` no path given.
 - `bin/ownership-sweep`: workers register what they create (`disposable` or `deliverable`). The sweep only *proposes* old disposable paths inside the project; applying needs an explicit reviewed list and goes through `safe-trash`.
 
 Docs site: <https://mateopinto56-go.github.io/safe-trash/>
@@ -54,7 +54,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 - **`ownership-sweep` could take files that nobody registered.** Applying a folder moved everything inside it, also what someone added or edited after it was registered, and a new file that reused a registered name was taken too. Now `register` records what is there, and `sweep` keeps anything that is not the same and says so. Entries made with an earlier version have no such record, so they are kept: register those paths again.
 
-- **`safe-trash` could take your home folder inside another one.** It refused `$HOME` itself, but not a folder that holds it, such as `/data` when your home is `/data/users/me`. If you could write there and the trash was outside that folder, everything was moved, your home included. Now it refuses every folder above `$HOME`.
+- **`safe-trash` could take your home folder inside another one.** It refused `$HOME` itself, but not a folder that holds it, such as `/data` when your home is `/data/users/me`. If you could write there and the trash was outside that folder, everything was moved, your home included. The same happened with `HOME` empty. Now it refuses every folder above your home.
 
 ## Known limits
 

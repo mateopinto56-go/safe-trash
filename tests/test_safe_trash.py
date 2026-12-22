@@ -1,4 +1,4 @@
-import json, os, platform, subprocess, tempfile, time, unittest, urllib.parse
+import json, os, platform, pwd, subprocess, tempfile, time, unittest, urllib.parse
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -106,6 +106,29 @@ class SafeTrash(Base):
             with self.subTest(HOME=value):
                 r = subprocess.run([str(BIN / "safe-trash"), str(x)], cwd=self.tmp if value == "top/me" else self.tmp / "top", env=dict(self.env, HOME=value), capture_output=True, text=True, timeout=20)
                 if not x.exists(): x.mkdir()
+
+    def test_the_home_folder_of_the_user_is_refused_whatever_home_says(self):
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        if not home.is_dir() or home.resolve().parent == home.resolve(): self.skipTest("this user has no home folder")
+        fake = self.tmp / "fake"; fake.mkdir(); (fake / "mv").write_text("#!/bin/sh\nexit 1\n"); (fake / "mv").chmod(0o755)  # nothing can move, even if this fails
+        self.env["PATH"] = f"{fake}{os.pathsep}{os.environ['PATH']}"
+        for value in ("", None, "/nonexistent", "/etc/passwd", "/usr"):  # none of them is inside the home folder, and neither is the current folder
+            self.env.pop("HOME", None)
+            if value is not None: self.env["HOME"] = value
+            for arg in (home, *home.parents):
+                with self.subTest(HOME=value, arg=str(arg)):
+                    r = subprocess.run([str(BIN / "safe-trash"), str(arg)], cwd="/", env=self.env, capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("refusing", r.stderr); self.assertNotIn("could not move", r.stderr)
+
+    def test_without_home_everything_else_is_still_moved(self):
+        account = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        for value in ("", None, "/nonexistent") if account.is_dir() else ("/nonexistent",):
+            with self.subTest(HOME=value):
+                self.env.pop("HOME", None)
+                if value is not None: self.env["HOME"] = value
+                f = self.tmp / "a.txt"; f.write_text("x")
+                r = self.run_cmd(BIN / "safe-trash", f)
+                self.assertEqual((r.returncode, r.stderr), (0, "")); self.assertFalse(f.exists())
 
     def test_symlink_target_untouched(self):
         target = self.tmp / "t.txt"; target.write_text("keep")
