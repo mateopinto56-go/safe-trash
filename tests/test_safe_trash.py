@@ -363,6 +363,15 @@ class Sweep(Base):
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("warning", r.stderr)
         self.assertEqual(len((proj / ".ledger" / "ownership.jsonl").read_text().splitlines()), 1)
 
+    def test_a_path_that_does_not_exist_as_written_takes_nothing(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "x").write_text("somebody else's"); (proj / "file").write_text("x"); (proj / "dir").mkdir()
+        for written in ("missing/../x", "file/../x"):
+            with self.subTest(written):
+                r = self.run_cmd(BIN / "ownership-sweep", "register", proj, f"{proj}/{written}", "--owner", "w", "--kind", "disposable")
+                self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("does not exist yet", r.stderr); self.assertIn("will be kept until you register it again", r.stderr)
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0"); self.assertEqual(json.loads(r.stdout), []); self.assertIn("kept", r.stderr)
+        self.assertEqual(len(self.propose(proj, (f"{proj}/dir/../x", "disposable"))), 1)
+
     def test_negative_or_nan_days_is_rejected(self):
         proj = self.tmp / "proj"; proj.mkdir()
         f = proj / "fresh.txt"; f.write_text("x")

@@ -69,6 +69,8 @@ Register a path when it is finished: if a worker keeps writing to it, `sweep` ke
 - it was registered long ago and is inside a folder registered recently: registering a folder does not protect older entries inside it;
 - it was edited keeping the same size and modification time, or it arrives in the instant between the check and the move.
 
+A path that does not exist as you wrote it, such as `missing/../x`, is registered with a warning, but whatever is there is kept until you register it by its own path.
+
 `safe-trash` prints `trashed:` if `mv` reports success without moving the item; the item then stays where it was. In the log, a line break in a name and a literal `\n` look the same.
 
 ## Tests

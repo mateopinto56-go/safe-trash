@@ -69,6 +69,8 @@ Registra una ruta cuando esté terminada: si un proceso sigue escribiendo en ell
 - se registró hace tiempo y está dentro de una carpeta registrada hace poco: registrar una carpeta no protege las entradas más antiguas que contiene;
 - se editó sin cambiar su tamaño ni su fecha de modificación, o llega en el instante entre la comprobación y el movimiento.
 
+Una ruta que no existe tal como la escribiste, como `noexiste/../x`, se registra con un aviso, pero lo que haya ahí se conserva hasta que lo registres con su propia ruta.
+
 `safe-trash` dice `trashed:` si `mv` da por bueno el movimiento sin haberlo hecho; en ese caso el elemento sigue en su sitio. En el registro, un salto de línea en un nombre y un `\n` literal se ven igual.
 
 ## Pruebas

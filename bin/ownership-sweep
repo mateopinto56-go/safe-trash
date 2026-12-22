@@ -129,6 +129,7 @@ def register(a):
     found = {}
     if a.kind == "disposable":
         try:
+            os.lstat(a.path)  # as written: "missing/../x" does not exist, even if x does
             found = contents(resolve(a.path))
         except OSError as err:
             print(f"ownership-sweep: warning: {a.path} will be kept until you register it again: {err.strerror}", file=sys.stderr)
