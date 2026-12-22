@@ -571,6 +571,15 @@ class Sweep(Base):
         _, said, err = self.apply_while_waiting(proj, [x for x in rows if x["path"] != os.path.realpath(keep)], lambda: out.rename(self.tmp / "aside"), env)
         self.assertNotIn("Traceback", err); self.assertTrue(keep.exists(), err); self.assertFalse(go.exists()); self.assertIn("applied 1 of 3", said)
 
+    def test_what_is_kept_for_something_left_out_is_named(self):
+        proj = self.tmp.resolve() / "proj"; keep = proj / "out" / "keep.txt"; keep.parent.mkdir(parents=True); keep.write_text("x")
+        one, two, go = proj / "one", proj / "two", proj / "go.txt"; one.write_text("x"); os.link(one, two); go.write_text("x")
+        rows = self.propose(proj, *((p, "disposable") for p in (keep.parent, keep, one, two, go)))
+        lst = self.tmp / "l.json"; lst.write_text(json.dumps([x for x in rows if x["path"] not in (str(keep), str(two))]))
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("applied 1 of 5", r.stdout); self.assertFalse(go.exists()); self.assertTrue(keep.exists() and one.exists())
+        self.assertEqual(sorted(r.stderr.splitlines()), [f"kept {one}: the same item was left out of the list under another path", f"kept {keep.parent}: something in it was left out of the list"])
+
     def test_disposable_inside_a_deliverable_folder_is_not_proposed(self):
         proj = self.tmp / "proj"; (proj / "out" / "sub").mkdir(parents=True); (proj / "out" / "sub" / "draft.txt").write_text("x")
         self.assertEqual(self.propose(proj, (proj / "out", "deliverable"), (proj / "out" / "sub" / "draft.txt", "disposable")), [])

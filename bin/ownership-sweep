@@ -9,7 +9,7 @@ Each worker records what it creates in <project_dir>/.ledger/ownership.jsonl. 's
 disposable entries older than --days. Applying requires an explicit reviewed list and moves items
 through safe-trash (never rm). Deliverables are never proposed, nor is an old folder that still
 holds something registered within --days. Apply with the same --days you used to make the list.
-A listed folder is kept if a proposal inside it is not listed.
+A listed folder is kept, with a warning, if a proposal inside it is not listed.
 
 'register' also records what is there at that moment. Whatever was added, edited or replaced later is
 kept with a warning, and so is every folder that holds it: register the path again, once it is
@@ -228,6 +228,9 @@ def sweep(a):
         left_out = [x["path"] for x in proposals if x["path"] not in allowed]
         kept = set().union(*(ways[p] | held_by(p) for p in left_out))
         todo = [x["path"] for x in proposals if x["path"] in allowed and ids[x["path"]] not in kept]
+        for path in sorted(allowed - set(todo)):
+            why = "the same item was left out of the list under another path" if ids[path] in {ids[p] for p in left_out} else "something in it was left out of the list"
+            print(f"kept {path}: {why}", file=sys.stderr)
         failed = 0
         for path in sorted(todo, key=lambda p: p.count(os.sep), reverse=True):  # children before their folder
             # moving the earlier paths takes time: look again right before each move
