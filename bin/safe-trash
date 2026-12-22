@@ -20,6 +20,8 @@ esac
 [ $# -eq 0 ] && { echo "$usage" >&2; exit 2; }
 mkdir -p -- "$DEST" "$(dirname -- "$LOG")" || exit 1
 HOME_REAL=$(cd -- "$HOME" && pwd -P)
+h=$HOME; while [ "${h%/}" != "$h" ]; do h=${h%/}; done
+HOME_LINK="$(cd -- "$(dirname -- "${h:-/}")" && pwd -P)/${h##*/}"  # $HOME itself may be a symlink
 record() { printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG"; }
 fails=0; n=0
 for p in "$@"; do
@@ -35,8 +37,8 @@ for p in "$@"; do
   dir=$(cd -- "$pdir" && pwd -P && echo x) || { fails=$((fails+1)); continue; }
   dir=${dir%x}; dir=${dir%$'\n'}  # sentinel keeps a trailing newline in the directory name
   abs="$dir/$base"
-  # -ef also catches another spelling of $HOME on case-insensitive disks; a symlink to it is just a link
-  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ] || { [ ! -L "$abs" ] && [ "$abs" -ef "$HOME_REAL" ]; }; then
+  # -ef also catches another spelling of $HOME on case-insensitive disks; any other symlink to it is just a link
+  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ] || [ "$abs" = "$HOME_LINK" ] || { [ ! -L "$abs" ] && [ "$abs" -ef "$HOME_REAL" ]; }; then
     echo "safe-trash: refusing to trash $abs" >&2; fails=$((fails+1)); continue
   fi
   n=$((n+1))

@@ -64,6 +64,18 @@ class SafeTrash(Base):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual([l.split("\t")[1] for l in log.read_text().splitlines()], [str(item.resolve())])
 
+    def test_home_that_is_a_symlink_is_refused(self):
+        real = self.tmp / "disk" / "home"; real.mkdir(parents=True)
+        home = self.tmp / "home"; home.symlink_to(real)
+        other = self.tmp / "other"; other.symlink_to(real)
+        for value in (home, f"{home}//"):
+            self.env["HOME"] = str(value)
+            for arg in (home, f"{home}/", real):
+                r = self.run_cmd(BIN / "safe-trash", arg)
+                self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("refusing", r.stderr)
+                self.assertTrue(home.is_symlink()); self.assertTrue(real.is_dir())
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", other).returncode, 0)  # another link to it is just a link
+
     def test_symlink_target_untouched(self):
         target = self.tmp / "t.txt"; target.write_text("keep")
         link = self.tmp / "l"; link.symlink_to(target)
