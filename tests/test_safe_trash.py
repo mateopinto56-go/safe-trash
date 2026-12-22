@@ -223,6 +223,19 @@ class Hostile(Base):
             r = self.run_cmd(BIN / "safe-trash", flag)
             self.assertEqual(r.returncode, 0, flag); self.assertIn("usage", r.stdout); self.assertIn("Exit codes: 0", r.stdout)
 
+    def test_help_without_any_home_folder(self):
+        nobody = ["unshare", "-U", "--map-user=54321", "--map-group=54321"]  # a user that the system does not know
+        try: works = subprocess.run([*nobody, "true"], capture_output=True).returncode == 0
+        except OSError: works = False
+        if not works: self.skipTest("cannot run as an unknown user here")
+        for value in ({}, {"HOME": ""}):
+            env = {k: v for k, v in self.env.items() if k != "HOME"}; env.update(value)
+            r = subprocess.run([*nobody, str(BIN / "safe-trash"), "--help"], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("Exit codes: 0", r.stdout)
+            f = self.tmp / "a.txt"; f.write_text("x")
+            r = subprocess.run([*nobody, str(BIN / "safe-trash"), str(f)], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("set HOME", r.stderr); self.assertTrue(f.exists())
+
     def test_bare_double_dash_is_usage_error(self):
         r = self.run_cmd(BIN / "safe-trash", "--")
         self.assertEqual(r.returncode, 2); self.assertIn("usage", r.stderr)
