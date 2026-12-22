@@ -39,7 +39,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 ## Known data-loss bugs in earlier versions
 
-`v0.1.0`, and `main` before this fix, have two bugs. Update to the latest version.
+`v0.1.0`, and `main` before this fix, have three bugs. Update to the latest version.
 
 - **`safe-trash` could lose the original path.** If the log could not be written (full disk, no permission), the item was still moved to the trash and reported as trashed. The file is in the trash; only its origin is missing. On Linux, also look in the `.trashinfo` file. To list the items without a recorded origin, set both variables to your own paths (on Linux: `$HOME/.local/share/Trash/files` and `$HOME/.local/share/Trash/safe-trash.log`):
 
@@ -52,14 +52,16 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 - **`ownership-sweep` could propose an old folder that held something recent or a deliverable.** Applying that list moved the whole folder to the trash. Discard lists made with an earlier version and run `sweep` again. If you already applied one, look inside the trashed folders before you empty the trash.
 
+- **`ownership-sweep` could take files that nobody registered.** Applying a folder moved everything inside it, also what someone added or edited after it was registered, and a new file that reused a registered name was taken too. Now `register` records what is there, and `sweep` keeps anything that is not the same and says so. Entries made with an earlier version have no such record, so they are kept: register those paths again.
+
 ## Known limits
 
-Not fixed yet. Check the contents of each folder before you apply a list. `ownership-sweep` can still propose an old folder, and applying the list moves everything inside it, when:
+Register a path when it is finished: if a worker keeps writing to it, `sweep` keeps it until you register it again, and its age counts from that moment. Check the contents of each folder before you apply a list; opening it in Finder can add a `.DS_Store`, which counts as a change. `sweep --apply` looks again right before each move: if a path changed, or anything was registered in the meantime, it is kept. A path registered again after the list was made is kept too, unless you wrote the list by hand as plain paths. When something on the list is kept for these reasons, the exit code is 1. `ownership-sweep` can still take something you want when:
 
-- it holds a recent file that nobody registered, or one registered only in the `.ledger` of a subproject;
-- the ledger line of the recent item is damaged or its `ts` is not a valid number (a damaged line is skipped with a warning, and the exit code is still 0);
-- it holds an old deliverable inside a subfolder you have no permission to open;
-- it was registered long ago and is inside a folder registered recently: registering a folder does not protect older entries inside it.
+- it was already inside the folder when the folder was registered as disposable: all of it counts as registered, whoever made it, also if it is registered only in the `.ledger` of a subproject;
+- the ledger line that marks it as a deliverable or as recent is damaged (a damaged line is skipped with a warning, and the exit code is still 0);
+- it was registered long ago and is inside a folder registered recently: registering a folder does not protect older entries inside it;
+- it was edited keeping the same size and modification time, or it arrives in the instant between the check and the move.
 
 `safe-trash` prints `trashed:` if `mv` reports success without moving the item; the item then stays where it was. In the log, a line break in a name and a literal `\n` look the same.
 
