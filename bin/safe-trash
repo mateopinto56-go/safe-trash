@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
-# safe-trash PATH...  Move files or directories to the trash (recoverable) and log it. Never uses rm.
+# safe-trash PATH...  Move files or directories to the trash and log where each one came from. Never uses rm.
+# It takes no rm options (-rf is read as a file name) and has no restore command: find the original path in the log and move the item back.
 #   SAFE_TRASH_DIR  destination (default: ~/.Trash on macOS, ~/.local/share/Trash/files elsewhere)
 #   SAFE_TRASH_LOG  log file (default: <parent of SAFE_TRASH_DIR>/safe-trash.log;
 #                   on macOS with the default destination that is ~/safe-trash.log)
 # The log line is written before the move: if it cannot be written, nothing is moved. A failed move adds a "not moved" or "partly moved" line naming the same destination.
-# Symlinks are moved as links (the target is never touched). Refuses "/", "." , ".." and $HOME.
-# On Linux a freedesktop .trashinfo file is written next to each item when the destination is a Trash "files" folder.
+# Symlinks are moved as links (the target is never touched). Refuses "/", "." , "..", $HOME and any folder that holds $HOME.
+# It protects in the same way the home folder that the system has for your user, whatever HOME says, and uses it when HOME is empty or not set.
+# Exit codes: 0 everything was moved, 1 something was not, 2 no path given.
+# On Linux a freedesktop .trashinfo file is written for each item when the destination is a Trash "files" folder. If it cannot be written, the item is not moved.
 set -u
 unset CDPATH  # a CDPATH entry would make "cd -- dir" print or change the resolved directory
+ACCOUNT=$(unset HOME; echo ~)  # without HOME, bash asks the system
+if [ -z "${HOME:-}" ]; then
+  if [ ! -d "$ACCOUNT" ] || [ "$ACCOUNT" -ef / ]; then
+    echo "safe-trash: HOME is not set and the system has no home folder for this user: set HOME. Nothing was moved" >&2; exit 1
+  fi
+  HOME=$ACCOUNT
+fi
 if [ -n "${SAFE_TRASH_DIR:-}" ]; then DEST="$SAFE_TRASH_DIR"
 elif [ "$(uname)" = "Darwin" ]; then DEST="$HOME/.Trash"
 else DEST="$HOME/.local/share/Trash/files"; fi
@@ -19,10 +29,27 @@ esac
 [ "${1:-}" = "--" ] && shift
 [ $# -eq 0 ] && { echo "$usage" >&2; exit 2; }
 mkdir -p -- "$DEST" "$(dirname -- "$LOG")" || exit 1
-HOME_REAL=$(cd -- "$HOME" && pwd -P)
-h=$HOME; while [ "${h%/}" != "$h" ]; do h=${h%/}; done
-HOME_LINK="$(cd -- "$(dirname -- "${h:-/}")" && pwd -P)/${h##*/}"  # $HOME itself may be a symlink
+homes=()
+for h in "$HOME" "$ACCOUNT"; do
+  while [ "${h%/}" != "$h" ]; do h=${h%/}; done
+  # the folder itself, the link if it is a symlink, and the path as written
+  homes+=("$(cd -P -- "${h:-/}" 2>/dev/null && pwd -P)" "$(cd -P -- "$(dirname -- "${h:-/}")" 2>/dev/null && pwd -P)/${h##*/}" "$h")
+done
+is_home() {
+  local q
+  for q in "${homes[@]}"; do [ "$1" != "$q" ] || return 0; done
+  return 1
+}
+holds_home() {  # is "$1" a home folder, or a folder above it? Also above a symlink that the path of the home goes through
+  local q
+  for q in "${homes[@]}"; do
+    # -ef also catches another spelling on case-insensitive disks
+    while [ -n "$q" ]; do [ "$1" -ef "$q" ] && return 0; case "$q" in */*) q=${q%/*} ;; *) break ;; esac; done
+  done
+  return 1
+}
 record() { printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG"; }
+write_info() { mkdir -p -- "$(dirname -- "$info")" && printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' "$enc" "$(date +%Y-%m-%dT%H:%M:%S)" > "$info"; }
 fails=0; n=0
 for p in "$@"; do
   # strip trailing slashes ("dir///" -> "dir"); an all-slash path becomes empty
@@ -34,11 +61,11 @@ for p in "$@"; do
   if [ ! -e "$q" ] && [ ! -L "$q" ]; then echo "safe-trash: not found: $p" >&2; fails=$((fails+1)); continue; fi
   case "$q" in */*) pdir=${q%/*}; [ -n "$pdir" ] || pdir=/ ;; *) pdir=. ;; esac
   [ "$pdir" != - ] || pdir=./-  # "cd -- -" would still jump to $OLDPWD
-  dir=$(cd -- "$pdir" && pwd -P && echo x) || { fails=$((fails+1)); continue; }
+  dir=$(cd -P -- "$pdir" && pwd -P && echo x) || { fails=$((fails+1)); continue; }
   dir=${dir%x}; dir=${dir%$'\n'}  # sentinel keeps a trailing newline in the directory name
   abs="$dir/$base"
-  # -ef also catches another spelling of $HOME on case-insensitive disks; any other symlink to it is just a link
-  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ] || [ "$abs" = "$HOME_LINK" ] || { [ ! -L "$abs" ] && [ "$abs" -ef "$HOME_REAL" ]; }; then
+  # any other symlink to $HOME, or to a folder above it, is just a link
+  if [ "$abs" = "/" ] || is_home "$abs" || { [ ! -L "$abs" ] && holds_home "$abs"; }; then
     echo "safe-trash: refusing to trash $abs" >&2; fails=$((fails+1)); continue
   fi
   n=$((n+1))
@@ -60,20 +87,26 @@ for p in "$@"; do
   if ! record "$la" "$ln_"; then
     echo "safe-trash: cannot write $LOG, not moving $abs" >&2; fails=$((fails+1)); continue
   fi
+  info=
+  if [ "$(uname)" != "Darwin" ] && [ "$(basename -- "$DEST")" = "files" ]; then
+    info="$(dirname -- "$DEST")/info/$name.trashinfo"
+    enc=$(python3 -c 'import os, sys, urllib.parse; print(urllib.parse.quote(os.fsencode(sys.argv[1]), safe="/"))' "$abs" 2>/dev/null) \
+      || { echo "safe-trash: python3 unavailable, .trashinfo Path left unencoded" >&2; enc="$abs"; }
+    if ! write_info; then
+      [ ! -f "$info" ] || unlink "$info"  # half written, on a full disk
+      record "$la" "not moved: $ln_"
+      echo "safe-trash: cannot write $info, not moving $abs" >&2; fails=$((fails+1)); continue
+    fi
+  fi
   if mv -n -- "$abs" "$DEST/$name"; then
     # the log itself, or the folder it lives in, may be what was just moved: start a new one
     [ -e "$LOG" ] || { mkdir -p -- "$(dirname -- "$LOG")" && record "$la" "$ln_"; }
-    if [ "$(uname)" != "Darwin" ] && [ "$(basename -- "$DEST")" = "files" ]; then
-      info="$(dirname -- "$DEST")/info"; mkdir -p -- "$info"
-      enc=$(python3 -c 'import os, sys, urllib.parse; print(urllib.parse.quote(os.fsencode(sys.argv[1]), safe="/"))' "$abs" 2>/dev/null) \
-        || { echo "safe-trash: python3 unavailable, .trashinfo Path left unencoded" >&2; enc="$abs"; }
-      printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' "$enc" "$(date +%Y-%m-%dT%H:%M:%S)" > "$info/$name.trashinfo"
-    fi
+    [ -z "$info" ] || [ -e "$info" ] || write_info  # the same for the info folder
     echo "trashed: $abs"
   else
     # across disks mv copies and then deletes: it can fail with the trash holding the only copy of some files
     if [ -e "$DEST/$name" ] || [ -L "$DEST/$name" ]; then record "$la" "partly moved, check both: $ln_"
-    else record "$la" "not moved: $ln_"; fi
+    else record "$la" "not moved: $ln_"; [ -z "$info" ] || unlink "$info"; fi
     echo "safe-trash: could not move $abs" >&2; fails=$((fails+1))
   fi
 done

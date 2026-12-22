@@ -2,9 +2,11 @@ English | [Español](README.es.md)
 
 # safe-trash
 
-Recoverable deletion for scripts and automated workers, plus a small ownership ledger that lets you clean up only what a worker created.
+`safe-trash` moves files and folders to the trash instead of deleting them, and logs where each one came from. It is made for scripts and automated workers. A second tool, `ownership-sweep`, helps you clean up old files that a worker registered as disposable.
 
-- `bin/safe-trash`: moves files or directories to the trash instead of deleting them. Unique names, a log line per item (default log: `~/safe-trash.log` on macOS, `~/.local/share/Trash/safe-trash.log` on Linux), a `.trashinfo` file on Linux, symlinks moved as links, refuses `/`, `.`, `..`, empty names and `$HOME` (also with trailing slashes). Names starting with `-` are handled safely.
+`safe-trash` takes paths only, not `rm` options such as `-rf`. There is no restore command: to get something back, find its original path in the log and move it back.
+
+- `bin/safe-trash`: moves files or directories to the trash instead of deleting them. Unique names, a log line per item (default log: `~/safe-trash.log` on macOS, `~/.local/share/Trash/safe-trash.log` on Linux), a `.trashinfo` file on Linux (if the log line or that file cannot be written, the item stays where it is), symlinks moved as links, refuses `/`, `.`, `..`, empty names, `$HOME` and any folder that holds `$HOME` (also with trailing slashes). The home folder that the system has for your user is protected in the same way, whatever `HOME` says, and it is used when `HOME` is empty or not set, as in some scheduled jobs. If there is none either, nothing is moved. Names starting with `-` are handled safely. Exit codes: `0` everything was moved, `1` something was not, `2` no path given.
 - `bin/ownership-sweep`: workers register what they create (`disposable` or `deliverable`). The sweep only *proposes* old disposable paths inside the project; applying needs an explicit reviewed list and goes through `safe-trash`.
 
 Docs site: <https://mateopinto56-go.github.io/safe-trash/>
@@ -24,7 +26,12 @@ Requires bash and Python 3.8+ (standard library only). Configuration: see `examp
 ```sh
 safe-trash build/ old.log
 ownership-sweep register ./myproject ./myproject/tmp --owner worker-1 --kind disposable
-ownership-sweep sweep ./myproject --days 7 --json proposals.json   # review the list
+ownership-sweep sweep ./myproject --days 7 --json proposals.json
+```
+
+Review the list in `proposals.json`. Then apply it:
+
+```sh
 ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 ```
 
@@ -32,7 +39,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 ## Known data-loss bugs in earlier versions
 
-`v0.1.0`, and `main` before this fix, have two bugs. Update to the latest version.
+`v0.1.0` has six bugs, and `v0.1.1` still has the last four. Update to `v0.2.0` or later.
 
 - **`safe-trash` could lose the original path.** If the log could not be written (full disk, no permission), the item was still moved to the trash and reported as trashed. The file is in the trash; only its origin is missing. On Linux, also look in the `.trashinfo` file. To list the items without a recorded origin, set both variables to your own paths (on Linux: `$HOME/.local/share/Trash/files` and `$HOME/.local/share/Trash/safe-trash.log`):
 
@@ -45,14 +52,22 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 - **`ownership-sweep` could propose an old folder that held something recent or a deliverable.** Applying that list moved the whole folder to the trash. Discard lists made with an earlier version and run `sweep` again. If you already applied one, look inside the trashed folders before you empty the trash.
 
+- **`ownership-sweep` could take files that nobody registered.** Applying a folder moved everything inside it, also what someone added or edited after it was registered, and a new file that reused a registered name was taken too. Now `register` records what is there, and `sweep` keeps anything that is not the same and says so. Entries made with an earlier version have no such record, so they are kept: register those paths again.
+
+- **`safe-trash` could take your home folder inside another one.** It refused `$HOME` itself, but not a folder that holds it, such as `/data` when your home is `/data/users/me`. If you could write there and the trash was outside that folder, everything was moved, your home included. The same happened with `HOME` empty. Now it refuses every folder above your home.
+
+- **Both tools could take another file when a path had `..` after a symbolic link.** `link/../x` is the `x` next to the target of the link, but they took the `x` next to the link. Look at the paths in the lists you applied and in the log.
+
+- **`ownership-sweep` could take something that you had removed from the list.** On a disk that ignores capitals, as on most Macs, that happened when its folder was registered with other capitals (`Out` and `out/keep.txt`), or with the accent stored in another way. The file is inside that folder, in the trash.
+
 ## Known limits
 
-Not fixed yet. Check the contents of each folder before you apply a list. `ownership-sweep` can still propose an old folder, and applying the list moves everything inside it, when:
+Register a path when it is finished: if a worker keeps writing to it, `sweep` keeps it until you register it again, and its age counts from that moment. Check the contents of each folder before you apply a list; opening it in Finder can add a `.DS_Store`, which counts as a change. `sweep --apply` looks again right before each move: if a path changed, or anything was registered in the meantime, it is kept. A path registered again after the list was made is kept too, unless you wrote the list by hand as plain paths. When something on the list is kept for these reasons, the exit code is 1; a path that had already changed before `--apply` started is only reported, and the exit code is 0. `ownership-sweep` can still take something you want when:
 
-- it holds a recent file that nobody registered, or one registered only in the `.ledger` of a subproject;
-- the ledger line of the recent item is damaged or its `ts` is not a valid number (a damaged line is skipped with a warning, and the exit code is still 0);
-- it holds an old deliverable inside a subfolder you have no permission to open;
-- it was registered long ago and is inside a folder registered recently: registering a folder does not protect older entries inside it.
+- it was already inside the folder when the folder was registered as disposable: all of it counts as registered, whoever made it, also if it is registered only in the `.ledger` of a subproject;
+- the ledger line that marks it as a deliverable or as recent is damaged (a damaged line is skipped with a warning, and the exit code is still 0);
+- it was registered long ago and is inside a folder registered recently: registering a folder does not protect older entries inside it;
+- it was edited keeping the same size and modification time, or it arrives in the instant between the check and the move.
 
 `safe-trash` prints `trashed:` if `mv` reports success without moving the item; the item then stays where it was. In the log, a line break in a name and a literal `\n` look the same.
 

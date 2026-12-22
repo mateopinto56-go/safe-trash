@@ -38,7 +38,7 @@ export PATH="$PWD/bin:$PATH"</code></pre>
   <ul>
     <li>Unique names in the trash, so nothing is overwritten.</li>
     <li>One log line per item, plus a <code>.trashinfo</code> file on Linux so desktop trash tools can restore it.</li>
-    <li>Refuses <code>/</code>, <code>.</code>, <code>..</code>, empty names and your home folder, also with trailing slashes.</li>
+    <li>Refuses <code>/</code>, <code>.</code>, <code>..</code>, empty names, your home folder and any folder that holds it, also with trailing slashes.</li>
     <li>Symlinks are moved as links; names starting with <code>-</code> are handled safely.</li>
   </ul>
 
@@ -46,7 +46,7 @@ export PATH="$PWD/bin:$PATH"</code></pre>
   <pre><code>ownership-sweep register ./myproject ./myproject/tmp --owner worker-1 --kind disposable
 ownership-sweep sweep ./myproject --days 7 --json proposals.json
 ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json</code></pre>
-  <p>Workers register what they create as <code>disposable</code> or <code>deliverable</code>. The sweep only proposes old disposable paths inside the project; applying needs the reviewed list and still goes through <code>safe-trash</code>.</p>
+  <p>Workers register what they create as <code>disposable</code> or <code>deliverable</code>. The sweep only proposes old disposable paths inside the project; applying needs the reviewed list and still goes through <code>safe-trash</code>. If anything in a folder was added or changed after it was registered, the folder is kept, with a warning.</p>
 
   <h2>Two data-loss bugs in earlier versions</h2>
   <p>They are in <code>v0.1.0</code> and in any copy cloned before 22 December 2026. Both are fixed in <code>v0.1.1</code>. To update, run this inside your <code>safe-trash</code> folder:</p>
