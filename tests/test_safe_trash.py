@@ -268,6 +268,15 @@ class Sweep(Base):
         proj = self.tmp / "proj"; (proj / "out").mkdir(parents=True); (proj / "out" / "report.txt").write_text("x")
         self.assertEqual(self.propose(proj, (proj / "out", "disposable"), (proj / "out" / "report.txt", "deliverable")), [])
 
+    def test_disposable_inside_a_deliverable_folder_is_not_proposed(self):
+        proj = self.tmp / "proj"; (proj / "out" / "sub").mkdir(parents=True); (proj / "out" / "sub" / "draft.txt").write_text("x")
+        self.assertEqual(self.propose(proj, (proj / "out", "deliverable"), (proj / "out" / "sub" / "draft.txt", "disposable")), [])
+
+    def test_disposable_inside_a_folder_a_deliverable_links_to_is_not_proposed(self):
+        proj = self.tmp / "proj"; (proj / "dist").mkdir(parents=True); (proj / "build").mkdir(); (proj / "build" / "app.bin").write_text("x")
+        (proj / "dist" / "link").symlink_to("../build")
+        self.assertEqual(self.propose(proj, (proj / "dist", "deliverable"), (proj / "build" / "app.bin", "disposable")), [])
+
     def test_deliverable_registered_with_other_case_is_kept(self):
         proj = self.tmp / "proj"; (proj / "out" / "a" / "b").mkdir(parents=True)
         (proj / "out" / "a" / "b" / ".Informe").write_text("x")

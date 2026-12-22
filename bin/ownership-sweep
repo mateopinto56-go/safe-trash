@@ -72,7 +72,7 @@ def held_by(path):
 
 def held_by_deliverable(path, root):
     """held_by the deliverable itself and, for a folder, by each symlink inside it, also
-    inside the folders of the project that those symlinks lead to."""
+    inside the folders of the project that those symlinks lead to. Also returns those folders."""
     seen, todo, visited = held_by(path), [path], set()
     while todo:
         for folder, dirs, files in os.walk(todo.pop()):
@@ -85,7 +85,7 @@ def held_by_deliverable(path, root):
                 if target not in visited and (target + os.sep).startswith(root + os.sep) and os.path.isdir(target):
                     visited.add(target)
                     todo.append(target)
-    return seen
+    return seen, visited
 
 def register(a):
     if not resolve(a.path).startswith(os.path.realpath(a.project) + os.sep):
@@ -126,10 +126,15 @@ def sweep(a):
         if path not in latest or e["ts"] >= latest[path]["ts"]:
             latest[path] = e
     held = set()
+    kept_folders = set()  # deliverable folders: everything inside them is part of the deliverable
     # the path as registered keeps the folder symlinks that resolve() drops
     for p, raw in {(resolve(e["path"]), os.path.abspath(e["path"])) for e in entries}:
         if latest[p]["kind"] == "deliverable" and os.path.lexists(p):
-            held |= held_by_deliverable(p, root) | held_by(raw)
+            seen, linked = held_by_deliverable(p, root)
+            held |= seen | held_by(raw)
+            for folder in linked | ({p} if os.path.isdir(p) else set()):
+                st = os.stat(folder)
+                kept_folders.add((st.st_dev, st.st_ino))
     proposals = []
     for path, e in latest.items():
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
@@ -139,6 +144,8 @@ def sweep(a):
         st = os.lstat(path)
         if (st.st_dev, st.st_ino) in held:
             continue  # trashing it would take or break a deliverable
+        if any((d.st_dev, d.st_ino) in kept_folders for d in (os.stat(f) for f in Path(path).parents)):
+            continue  # it lives inside a deliverable folder
         proposals.append({"path": path, "owner": e.get("owner", ""), "note": e.get("note", "")})
     if a.apply:
         if not a.only_list:
