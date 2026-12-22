@@ -59,7 +59,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 Registra una ruta cuando esté terminada: si un proceso sigue escribiendo en ella, `sweep` la conserva hasta que la registres de nuevo, y su antigüedad cuenta desde ese momento. Revisa el contenido de cada carpeta antes de aplicar una lista; abrirla en Finder puede añadir un `.DS_Store`, que cuenta como un cambio. `sweep --apply` vuelve a mirar justo antes de cada movimiento: si una ruta cambió, o se registró algo mientras tanto, la conserva. También conserva una ruta que se registró otra vez después de hacer la lista, salvo que hayas escrito la lista a mano con rutas sueltas. Si algo de la lista se conserva por estos motivos, la salida es 1; de una ruta que ya había cambiado antes de empezar `--apply` solo se avisa, y la salida es 0. `ownership-sweep` todavía puede llevarse algo que quieres cuando:
 
 - ya estaba dentro de la carpeta cuando se registró como desechable: todo cuenta como registrado, lo hiciera quien lo hiciera, también si está registrado solo en el `.ledger` de un subproyecto;
-- la línea de registro que lo marca como entregable o reciente está dañada (una línea dañada se salta con un aviso y la salida sigue siendo 0);
+- la línea del `.ledger` que lo marca como entregable o reciente está dañada (una línea dañada se salta con un aviso y la salida sigue siendo 0);
 - se registró hace tiempo y está dentro de una carpeta registrada hace poco: registrar una carpeta no protege las entradas más antiguas que contiene;
 - se editó sin cambiar su tamaño ni su fecha de modificación, o llega en el instante entre la comprobación y el movimiento.
 
