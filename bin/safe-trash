@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# safe-trash PATH...  Move files or directories to the trash (recoverable) and log it. Never uses rm.
+# safe-trash PATH...  Move files or directories to the trash and log where each one came from. Never uses rm.
+# It takes no rm options (-rf is read as a file name) and has no restore command: find the original path in the log and move the item back.
 #   SAFE_TRASH_DIR  destination (default: ~/.Trash on macOS, ~/.local/share/Trash/files elsewhere)
 #   SAFE_TRASH_LOG  log file (default: <parent of SAFE_TRASH_DIR>/safe-trash.log;
 #                   on macOS with the default destination that is ~/safe-trash.log)
