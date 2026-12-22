@@ -308,6 +308,14 @@ class Sweep(Base):
         got = self.propose(proj, (proj / "other", "disposable"), (proj / "dist", "deliverable"))
         self.assertEqual(got, [])
 
+    def test_apply_folder_registered_before_its_file(self):
+        proj = self.tmp / "proj"; (proj / "tmp").mkdir(parents=True); (proj / "tmp" / "a.log").write_text("x")
+        lst = self.tmp / "l.json"
+        lst.write_text(json.dumps(self.propose(proj, (proj / "tmp", "disposable"), (proj / "tmp" / "a.log", "disposable"))))
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((proj / "tmp").exists())
+        self.assertEqual(len(list((self.tmp / "trash" / "files").iterdir())), 2)
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 

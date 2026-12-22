@@ -146,7 +146,7 @@ def sweep(a):
         allowed = read_only_list(a.only_list)
         todo = [x["path"] for x in proposals if x["path"] in allowed]
         failed = 0
-        for path in todo:
+        for path in sorted(todo, key=len, reverse=True):  # children before their folder
             if subprocess.run([str(HERE / "safe-trash"), path]).returncode != 0:
                 print(f"failed to trash {path}", file=sys.stderr)
                 failed += 1
