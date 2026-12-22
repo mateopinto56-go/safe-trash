@@ -9,6 +9,10 @@ Each worker records what it creates in <project_dir>/.ledger/ownership.jsonl. 's
 disposable entries older than --days. Applying requires an explicit reviewed list and moves items
 through safe-trash (never rm). Deliverables are never proposed, nor is an old folder that still
 holds something registered within --days. A listed folder is kept if a proposal inside it is not listed.
+
+'register' also records what is there at that moment. Whatever was added, edited or replaced later is
+kept with a warning, and so is every folder that holds it: register the path again, once it is
+finished, to accept its current contents. Entries made by a version that did not record this are kept too.
 """
 import argparse, json, os, stat, subprocess, sys, time
 from pathlib import Path
@@ -88,15 +92,37 @@ def held_by_deliverable(path, root):
                     todo.append(target)
     return seen, visited
 
+def contents(path):
+    """What is at a path now: {relative path: [inode, mtime, size]}, only [inode] for a folder.
+    Raises OSError if any of it cannot be read."""
+    found = {}
+    def add(p):
+        st = os.lstat(p)
+        found[p[len(path):]] = [st.st_ino] if stat.S_ISDIR(st.st_mode) else [st.st_ino, st.st_mtime_ns, st.st_size]
+    def fail(err):
+        raise err
+    add(path)
+    if os.path.isdir(path) and not os.path.islink(path):
+        for folder, dirs, files in os.walk(path, onerror=fail):
+            for name in dirs + files:
+                add(os.path.join(folder, name))
+    return found
+
 def register(a):
     if not resolve(a.path).startswith(os.path.realpath(a.project) + os.sep):
         print(f"ownership-sweep: refusing {a.path}: outside {a.project}, so it could never be swept", file=sys.stderr)
         sys.exit(2)
     if not os.path.lexists(a.path):
         print(f"ownership-sweep: warning: {a.path} does not exist yet", file=sys.stderr)
+    found = {}
+    if a.kind == "disposable":
+        try:
+            found = contents(resolve(a.path))
+        except OSError as err:
+            print(f"ownership-sweep: warning: {a.path} will be kept until you register it again: {err.strerror}", file=sys.stderr)
     p = ledger(a.project)
     p.parent.mkdir(parents=True, exist_ok=True)
-    entry = {"ts": time.time(), "path": os.path.abspath(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or ""}
+    entry = {"ts": time.time(), "path": os.path.abspath(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or "", "contents": found}
     with p.open("a") as fh:
         fh.write(json.dumps(entry) + "\n")
     print("registered", entry["path"])
@@ -138,6 +164,11 @@ def sweep(a):
             for folder in linked | ({p} if os.path.isdir(p) else set()):
                 st = os.stat(folder)
                 kept_folders.add((st.st_dev, st.st_ino))
+    known = {}  # path -> its state in each old disposable registration that covers it
+    for path, e in latest.items():
+        if e["kind"] == "disposable" and e["ts"] <= cutoff and isinstance(e.get("contents"), dict):
+            for rel, state in e["contents"].items():
+                known.setdefault(path + rel, []).append(state)
     proposals = []
     for path, e in latest.items():
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
@@ -149,6 +180,15 @@ def sweep(a):
             continue  # trashing it would take or break a deliverable or something recent
         if any((d.st_dev, d.st_ino) in kept_folders for d in (os.stat(f) for f in Path(path).parents)):
             continue  # it lives inside a deliverable folder
+        try:
+            unknown = [path + rel for rel, state in contents(path).items() if state not in known.get(path + rel, [])]
+        except OSError as err:
+            print(f"kept {path}: cannot read all of it ({err.strerror})", file=sys.stderr)
+            continue
+        if unknown:  # trashing it would take something that nobody registered as it is now
+            print(f"kept {path}: {len(unknown)} item(s) not registered as they are now, such as {unknown[0]!r}; "
+                  "if all of it can go, register it again", file=sys.stderr)
+            continue
         proposals.append({"path": path, "owner": e.get("owner", ""), "note": e.get("note", "")})
     if a.apply:
         if not a.only_list:
