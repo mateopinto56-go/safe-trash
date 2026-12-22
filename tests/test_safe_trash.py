@@ -367,6 +367,13 @@ class Sweep(Base):
             r = subprocess.run(["bash", "-c", script, "_", str(BIN / "safe-trash"), str(trash), str(f)], env=env, capture_output=True, text=True)
             self.assertEqual(r.returncode, 1, r.stdout); self.assertEqual(f.read_text(), "new")
 
+    def test_home_in_other_case_refused(self):
+        home = self.tmp / "home"; home.mkdir()
+        if not (self.tmp / "HOME").exists():
+            self.skipTest("case-sensitive file system")
+        r = subprocess.run([str(BIN / "safe-trash"), str(self.tmp / "HOME")], env=dict(self.env, HOME=str(home)), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertTrue(home.exists())
+
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)
 

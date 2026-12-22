@@ -33,7 +33,8 @@ for p in "$@"; do
   dir=$(cd -- "$pdir" && pwd -P && echo x) || { fails=$((fails+1)); continue; }
   dir=${dir%x}; dir=${dir%$'\n'}  # sentinel keeps a trailing newline in the directory name
   abs="$dir/$base"
-  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ]; then
+  # -ef also catches another spelling of $HOME on case-insensitive disks; a symlink to it is just a link
+  if [ "$abs" = "/" ] || [ "$abs" = "$HOME_REAL" ] || { [ ! -L "$abs" ] && [ "$abs" -ef "$HOME_REAL" ]; }; then
     echo "safe-trash: refusing to trash $abs" >&2; fails=$((fails+1)); continue
   fi
   n=$((n+1))
