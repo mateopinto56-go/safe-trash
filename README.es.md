@@ -28,6 +28,8 @@ ownership-sweep sweep ./myproject --days 7 --json proposals.json   # revisa la l
 ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 ```
 
+`build/`, `old.log` y `./myproject` son marcadores de tus propias rutas. `sweep` solo propone entradas desechables registradas hace más de `--days` días: justo después de `register`, `--days 7` escribe una lista vacía (`[]`) en `proposals.json` y no imprime nada. Para probarlo con algo recién registrado, usa `--days 0` en las dos órdenes `sweep`.
+
 ## Pruebas
 
 ```sh

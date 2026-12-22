@@ -28,6 +28,8 @@ ownership-sweep sweep ./myproject --days 7 --json proposals.json   # review the 
 ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 ```
 
+`build/`, `old.log` and `./myproject` are placeholders for your own paths. `sweep` only proposes disposable entries registered more than `--days` days ago: right after `register`, `--days 7` writes an empty list (`[]`) to `proposals.json` and prints nothing. To try it on something you just registered, use `--days 0` in both `sweep` commands.
+
 ## Tests
 
 ```sh
