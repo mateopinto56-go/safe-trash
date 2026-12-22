@@ -159,6 +159,25 @@ class SafeTrash(Base):
         info = next((self.tmp / "trash" / "info").glob("*.trashinfo")).read_text(errors="replace")
         self.assertIn("bad%FF.txt", info)
 
+    def test_unwritable_trashinfo_leaves_the_file_in_place(self):
+        fake = self.tmp / "fake"; fake.mkdir(); (fake / "uname").write_text("#!/bin/sh\necho Linux\n"); (fake / "uname").chmod(0o755)
+        self.env["PATH"] = f"{fake}{os.pathsep}{os.environ['PATH']}"
+        trash, info = self.tmp / "trash" / "files", self.tmp / "trash" / "info"
+        f = self.tmp / "a.txt"; f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        self.assertEqual([p.name + ".trashinfo" for p in trash.iterdir()], [p.name for p in info.iterdir()])
+        # the info folder itself: what is written for it must not leave with it
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", info).returncode, 0)
+        self.assertEqual([p.name.split("-")[-1] for p in info.iterdir()], ["info.trashinfo"])
+        (fake / "mv").write_text("#!/bin/sh\nexit 1\n"); (fake / "mv").chmod(0o755); f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 1); (fake / "mv").unlink()
+        self.assertEqual(len(list(info.iterdir())), 1)  # none for something that never got there
+        info.rename(self.tmp / "info-old"); info.write_text("not a folder"); before = sorted(trash.iterdir())
+        r = self.run_cmd(BIN / "safe-trash", f)
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertNotIn("trashed:", r.stdout); self.assertIn(".trashinfo", r.stderr)
+        self.assertEqual(f.read_text(), "x"); self.assertEqual(sorted(trash.iterdir()), before)
+        self.assertIn("\tnot moved: ", (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()[-1])
+
 class Hostile(Base):
     def cwd_run(self, cwd, *args):
         return subprocess.run([str(BIN / "safe-trash"), *args], cwd=cwd, env=self.env, capture_output=True, text=True, errors="surrogateescape")

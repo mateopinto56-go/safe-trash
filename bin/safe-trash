@@ -8,7 +8,7 @@
 # Symlinks are moved as links (the target is never touched). Refuses "/", "." , "..", $HOME and any folder that holds $HOME.
 # It protects in the same way the home folder that the system has for your user, whatever HOME says, and uses it when HOME is empty or not set.
 # Exit codes: 0 everything was moved, 1 something was not, 2 no path given.
-# On Linux a freedesktop .trashinfo file is written next to each item when the destination is a Trash "files" folder.
+# On Linux a freedesktop .trashinfo file is written for each item when the destination is a Trash "files" folder. If it cannot be written, the item is not moved.
 set -u
 unset CDPATH  # a CDPATH entry would make "cd -- dir" print or change the resolved directory
 ACCOUNT=$(unset HOME; echo ~)  # without HOME, bash asks the system
@@ -49,6 +49,7 @@ holds_home() {  # is "$1" a home folder, or a folder above it? Also above a syml
   return 1
 }
 record() { printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG"; }
+write_info() { mkdir -p -- "$(dirname -- "$info")" && printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' "$enc" "$(date +%Y-%m-%dT%H:%M:%S)" > "$info"; }
 fails=0; n=0
 for p in "$@"; do
   # strip trailing slashes ("dir///" -> "dir"); an all-slash path becomes empty
@@ -86,20 +87,26 @@ for p in "$@"; do
   if ! record "$la" "$ln_"; then
     echo "safe-trash: cannot write $LOG, not moving $abs" >&2; fails=$((fails+1)); continue
   fi
+  info=
+  if [ "$(uname)" != "Darwin" ] && [ "$(basename -- "$DEST")" = "files" ]; then
+    info="$(dirname -- "$DEST")/info/$name.trashinfo"
+    enc=$(python3 -c 'import os, sys, urllib.parse; print(urllib.parse.quote(os.fsencode(sys.argv[1]), safe="/"))' "$abs" 2>/dev/null) \
+      || { echo "safe-trash: python3 unavailable, .trashinfo Path left unencoded" >&2; enc="$abs"; }
+    if ! write_info; then
+      [ ! -f "$info" ] || unlink "$info"  # half written, on a full disk
+      record "$la" "not moved: $ln_"
+      echo "safe-trash: cannot write $info, not moving $abs" >&2; fails=$((fails+1)); continue
+    fi
+  fi
   if mv -n -- "$abs" "$DEST/$name"; then
     # the log itself, or the folder it lives in, may be what was just moved: start a new one
     [ -e "$LOG" ] || { mkdir -p -- "$(dirname -- "$LOG")" && record "$la" "$ln_"; }
-    if [ "$(uname)" != "Darwin" ] && [ "$(basename -- "$DEST")" = "files" ]; then
-      info="$(dirname -- "$DEST")/info"; mkdir -p -- "$info"
-      enc=$(python3 -c 'import os, sys, urllib.parse; print(urllib.parse.quote(os.fsencode(sys.argv[1]), safe="/"))' "$abs" 2>/dev/null) \
-        || { echo "safe-trash: python3 unavailable, .trashinfo Path left unencoded" >&2; enc="$abs"; }
-      printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' "$enc" "$(date +%Y-%m-%dT%H:%M:%S)" > "$info/$name.trashinfo"
-    fi
+    [ -z "$info" ] || [ -e "$info" ] || write_info  # the same for the info folder
     echo "trashed: $abs"
   else
     # across disks mv copies and then deletes: it can fail with the trash holding the only copy of some files
     if [ -e "$DEST/$name" ] || [ -L "$DEST/$name" ]; then record "$la" "partly moved, check both: $ln_"
-    else record "$la" "not moved: $ln_"; fi
+    else record "$la" "not moved: $ln_"; [ -z "$info" ] || unlink "$info"; fi
     echo "safe-trash: could not move $abs" >&2; fails=$((fails+1))
   fi
 done
