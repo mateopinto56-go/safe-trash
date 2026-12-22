@@ -38,7 +38,7 @@ export PATH="$PWD/bin:$PATH"</code></pre>
   <ul>
     <li>Unique names in the trash, so nothing is overwritten.</li>
     <li>One log line per item, plus a <code>.trashinfo</code> file on Linux so desktop trash tools can restore it.</li>
-    <li>Refuses <code>/</code>, <code>.</code>, <code>..</code>, empty names and your home folder, also with trailing slashes.</li>
+    <li>Refuses <code>/</code>, <code>.</code>, <code>..</code>, empty names, your home folder and any folder that holds it, also with trailing slashes.</li>
     <li>Symlinks are moved as links; names starting with <code>-</code> are handled safely.</li>
   </ul>
 

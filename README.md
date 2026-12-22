@@ -39,7 +39,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 ## Known data-loss bugs in earlier versions
 
-`v0.1.0` has four bugs, and `v0.1.1` still has the last two. Update to `v0.2.0` or later.
+`v0.1.0` has six bugs, and `v0.1.1` still has the last four. Update to `v0.2.0` or later.
 
 - **`safe-trash` could lose the original path.** If the log could not be written (full disk, no permission), the item was still moved to the trash and reported as trashed. The file is in the trash; only its origin is missing. On Linux, also look in the `.trashinfo` file. To list the items without a recorded origin, set both variables to your own paths (on Linux: `$HOME/.local/share/Trash/files` and `$HOME/.local/share/Trash/safe-trash.log`):
 
@@ -55,6 +55,10 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 - **`ownership-sweep` could take files that nobody registered.** Applying a folder moved everything inside it, also what someone added or edited after it was registered, and a new file that reused a registered name was taken too. Now `register` records what is there, and `sweep` keeps anything that is not the same and says so. Entries made with an earlier version have no such record, so they are kept: register those paths again.
 
 - **`safe-trash` could take your home folder inside another one.** It refused `$HOME` itself, but not a folder that holds it, such as `/data` when your home is `/data/users/me`. If you could write there and the trash was outside that folder, everything was moved, your home included. The same happened with `HOME` empty. Now it refuses every folder above your home.
+
+- **Both tools could take another file when a path had `..` after a symbolic link.** `link/../x` is the `x` next to the target of the link, but they took the `x` next to the link. Look at the paths in the lists you applied and in the log.
+
+- **`ownership-sweep` could take something that you had removed from the list.** On a disk that ignores capitals, as on most Macs, that happened when its folder was registered with other capitals (`Out` and `out/keep.txt`), or with the accent stored in another way. The file is inside that folder, in the trash.
 
 ## Known limits
 

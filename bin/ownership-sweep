@@ -8,7 +8,8 @@
 Each worker records what it creates in <project_dir>/.ledger/ownership.jsonl. 'sweep' only PROPOSES
 disposable entries older than --days. Applying requires an explicit reviewed list and moves items
 through safe-trash (never rm). Deliverables are never proposed, nor is an old folder that still
-holds something registered within --days. Apply with the same --days you used to make the list. A listed folder is kept if a proposal inside it is not listed.
+holds something registered within --days. Apply with the same --days you used to make the list.
+A listed folder is kept if a proposal inside it is not listed.
 
 'register' also records what is there at that moment. Whatever was added, edited or replaced later is
 kept with a warning, and so is every folder that holds it: register the path again, once it is

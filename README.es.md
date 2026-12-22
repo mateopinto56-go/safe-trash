@@ -39,7 +39,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 ## Fallos con pérdida de datos en versiones anteriores
 
-`v0.1.0` tiene cuatro fallos, y `v0.1.1` todavía tiene los dos últimos. Actualiza a la `v0.2.0` o posterior.
+`v0.1.0` tiene seis fallos, y `v0.1.1` todavía tiene los cuatro últimos. Actualiza a la `v0.2.0` o posterior.
 
 - **`safe-trash` podía perder la ruta de origen.** Si no se podía escribir el registro (disco lleno, sin permiso), el elemento iba igual a la papelera y se daba por bueno. El archivo está en la papelera; solo falta saber de dónde venía. En Linux, mira también el archivo `.trashinfo`. Para listar lo que no tiene origen anotado, pon tus rutas en las dos variables (en Linux: `$HOME/.local/share/Trash/files` y `$HOME/.local/share/Trash/safe-trash.log`):
 
@@ -55,6 +55,10 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 - **`ownership-sweep` podía llevarse archivos que nadie registró.** Al aplicar una carpeta se iba todo lo que tenía dentro, también lo que alguien añadió o editó después de registrarla, y un archivo nuevo con un nombre ya registrado también se iba. Ahora `register` anota lo que hay, y `sweep` conserva lo que no esté igual y lo avisa. Las entradas hechas con una versión anterior no tienen esa nota, así que se conservan: registra de nuevo esas rutas.
 
 - **`safe-trash` podía llevarse tu carpeta personal dentro de otra.** Rechazaba `$HOME`, pero no una carpeta que lo contiene, como `/data` si tu carpeta personal es `/data/users/me`. Si podías escribir ahí y la papelera estaba fuera de esa carpeta, se movía todo, también tu carpeta personal. Con `HOME` vacío pasaba lo mismo. Ahora rechaza todas las carpetas por encima de tu carpeta personal.
+
+- **Las dos herramientas podían llevarse otro archivo si la ruta tenía `..` detrás de un enlace simbólico.** `enlace/../x` es el `x` que está junto al destino del enlace, pero se llevaban el `x` que está junto al enlace. Mira las rutas de las listas que aplicaste y del registro.
+
+- **`ownership-sweep` podía llevarse algo que habías quitado de la lista.** En un disco que no distingue mayúsculas, como el de casi todos los Mac, pasaba si su carpeta se registró con otras mayúsculas (`Out` y `out/keep.txt`) o con la tilde guardada de otra forma. El archivo está dentro de esa carpeta, en la papelera.
 
 ## Límites conocidos
 
