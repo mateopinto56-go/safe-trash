@@ -528,6 +528,13 @@ class Sweep(Base):
         with self.subTest("both spellings"):
             apply([f"{proj}//go", f"{proj}/go"], 0, applied=1)
 
+    def test_a_list_made_by_an_earlier_version_is_kept_for_the_right_reason(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "a").write_text("x"); lst = self.tmp / "l.json"
+        lst.write_text(json.dumps([{k: v for k, v in x.items() if k != "ts"} for x in self.propose(proj, (proj / "a", "disposable"))]))
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 1, r.stderr); self.assertTrue((proj / "a").exists())
+        self.assertNotIn("registered again", r.stderr); self.assertIn("does not say when it was registered", r.stderr)
+
     def test_folder_that_cannot_be_read_whole_is_kept(self):
         proj = self.tmp / "proj"; priv = proj / "tmp" / "priv"; priv.mkdir(parents=True); (priv / "n").write_text("x")
         self.assertEqual(len(self.propose(proj, (proj / "tmp", "disposable"))), 1)

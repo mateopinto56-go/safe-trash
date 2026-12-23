@@ -256,9 +256,12 @@ def sweep(a):
                 print(f"skipped {name}: it is not registered in this project", file=sys.stderr)
             elif not os.path.lexists(path):
                 print(f"skipped {name}: it is not there", file=sys.stderr)
-            elif ts is not True and ts != latest[path]["ts"] and (ts is not None or path in proposed):
+            elif ts is not None and ts is not True and ts != latest[path]["ts"]:
                 print(f"kept {name}: registered again after the list was made, run sweep again", file=sys.stderr)
                 stale = True  # the reviewer did not see what it holds now
+            elif ts is None and path in proposed:
+                print(f"kept {name}: the list does not say when it was registered, as in earlier versions; run sweep again", file=sys.stderr)
+                stale = True
             elif path in proposed:
                 print(f"kept {name}: write it in the list as {path}", file=sys.stderr)
             elif why_not.get(path, "it was not there a moment ago"):
