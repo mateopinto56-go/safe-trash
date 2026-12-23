@@ -29,13 +29,17 @@ def records(text):
     """(line number, record) of a ledger. A record cut short has no line break, so the next one is on its line."""
     for n, line in enumerate(text.splitlines(), 1):
         glued = line.lstrip("\0")[:1] in ("{", "[", "]")  # not a line that somebody commented out; a list may have been written over it
+        if not glued:
+            yield n, line
+            continue
         while line:
             try:
                 end = json.JSONDecoder().raw_decode(line)[1]
             except ValueError:
                 end = 0
             if not end or line[end:end + 1] != "{":  # inside a string the quotes are escaped, so this only finds where a record starts
-                end = line.find('{"ts": ', 1) if glued and line[end:].strip() else -1
+                nxt = line.find('{"ts": ', 1) if line[end:].strip() else -1
+                end = end if end and nxt > 0 else nxt  # a whole record is not lost with the damage after it
             if end < 0:
                 end = len(line)
             yield n, line[:end]
@@ -335,7 +339,7 @@ def sweep(a):
             sys.exit(f"--json: cannot read {a.json}, so it is not replaced: {err.strerror}")
         # by name too, for a ledger with nothing in it yet; without case, as the disk may ignore it
         if taken or any(n.casefold().endswith("/.ledger/ownership.jsonl") for n in (absolute(target), os.path.realpath(target))):
-            print(f"ownership-sweep: refusing --json {a.json}: it is the ledger of a project, or a copy of one", file=sys.stderr)
+            print(f"ownership-sweep: refusing --json {a.json}: it is the ledger of a project, or holds registrations like one. Give another name", file=sys.stderr)
             sys.exit(2)
         Path(a.json).write_text(out)
     else:

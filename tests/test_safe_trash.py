@@ -347,6 +347,7 @@ class Sweep(Base):
         self.propose(proj, (proj / "out", "disposable"), (keep, "deliverable"))
         folder, deliverable = ledger.read_text().splitlines()
         for text, proposed in ((deliverable + '{"t' + folder, []), (deliverable + '{"t', []), ("\0\0" + deliverable + folder, []),
+                               (deliverable + "\0\0" + folder, []), ("0" + folder, []), ("null" + folder, []),
                                ("[]" + deliverable + "\n" + folder, []), ('[\n  {\n    "path": "x"\n  }\n]' + deliverable + "\n" + folder, []),  # a list was written over it
                                ("# " + folder, []), ("// " + folder, []), (folder + "  # not yet", []), (folder, ["out"])):  # commented out by hand
             with self.subTest(text[:12] + "..." + text[-12:]):
@@ -403,6 +404,9 @@ class Sweep(Base):
                 r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", out)
                 self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("is the ledger", r.stderr)
                 self.assertEqual([f.read_text() for f in (ledger, theirs, moved)], before)
+        theirs.write_text("")  # nothing in it to recognise: only the name behind the link says what it is
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", soft)
+        self.assertEqual(r.returncode, 2, r.stderr); self.assertEqual(theirs.read_text(), "")
         ledger.unlink(); hard.unlink()
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--json", proj / ".LEDGER" / "ownership.jsonl")
         self.assertEqual(r.returncode, 2, r.stderr); self.assertFalse(ledger.exists())  # the disk may ignore case
