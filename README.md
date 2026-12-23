@@ -4,6 +4,8 @@ English | [Español](README.es.md)
 
 `safe-trash` moves files and folders to the trash instead of deleting them, and logs where each one came from. It is made for scripts and automated workers. A second tool, `ownership-sweep`, helps you clean up old files that a worker registered as disposable.
 
+![A terminal: safe-trash moves the folder build and the file old.log to the trash, both show up there, and it refuses to move the home folder.](docs/demo.svg)
+
 `safe-trash` takes paths only, not `rm` options such as `-rf`. There is no restore command: to get something back, find its original path in the log and move it back.
 
 - `bin/safe-trash`: moves files or directories to the trash instead of deleting them. Unique names, a log line per item (default log: `~/safe-trash.log` on macOS, `~/.local/share/Trash/safe-trash.log` on Linux), a `.trashinfo` file on Linux (if the log line or that file cannot be written, the item stays where it is), symlinks moved as links, refuses `/`, `.`, `..`, empty names, `$HOME` and any folder that holds `$HOME` (also with trailing slashes). The home folder that the system has for your user is protected in the same way, whatever `HOME` says, and it is used when `HOME` is empty or not set, as in some scheduled jobs. If there is none either, nothing is moved. Names starting with `-` are handled safely. Exit codes: `0` everything was moved, `1` something was not, `2` no path given.
