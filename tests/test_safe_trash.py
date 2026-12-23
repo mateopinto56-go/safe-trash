@@ -333,6 +333,14 @@ class Sweep(Base):
                 self.assertEqual([Path(p["path"]).name for p in json.loads(r.stdout)], proposed)
                 self.assertEqual("skipping ledger line 2" in r.stderr, cut > 1, r.stderr)
 
+    def test_name_that_looks_like_a_record_is_not_split(self):
+        proj = self.tmp / "proj"; proj.mkdir(); ledger = proj / ".ledger" / "ownership.jsonl"
+        odd, other = proj / 'a{"ts": 1}', proj / "s.txt"; odd.write_text("x"); other.write_text("x")
+        self.propose(proj, (odd, "disposable")); ledger.write_text(ledger.read_text()[:-20])
+        self.assertEqual([Path(p["path"]).name for p in self.propose(proj, (other, "disposable"))], ["s.txt"])
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+        self.assertEqual(r.stderr.count("skipping ledger line 1"), 1, r.stderr)
+
     def test_only_list_of_plain_paths(self):
         proj = self.tmp / "proj"; proj.mkdir()
         old = proj / "scratch.txt"; old.write_text("x")
@@ -365,6 +373,24 @@ class Sweep(Base):
         ledger.unlink()  # nor takes its place before anything is registered
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--json", ledger)
         self.assertEqual(r.returncode, 2, r.stderr); self.assertFalse(ledger.exists())
+
+    def test_json_output_never_replaces_any_ledger(self):
+        proj, other = self.tmp / "proj", self.tmp / "other"; proj.mkdir(); other.mkdir()
+        ledger, theirs = (d / ".ledger" / "ownership.jsonl" for d in (proj, other))
+        for d in (proj, other):
+            (d / "scratch.txt").write_text("x"); self.propose(d, (d / "scratch.txt", "disposable"))
+        hard, soft = self.tmp / "hard", self.tmp / "soft"; os.link(ledger, hard); soft.symlink_to(theirs)
+        third = self.tmp / "third" / ".ledger"; third.mkdir(parents=True)
+        moved = self.tmp / "moved.jsonl"; moved.write_text("a ledger kept elsewhere"); (third / "ownership.jsonl").symlink_to(moved)
+        before = [f.read_text() for f in (ledger, theirs, moved)]
+        for out in (f"{hard}/", theirs, soft, third / "ownership.jsonl"):
+            with self.subTest(str(out)):
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", out)
+                self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("is the ledger", r.stderr)
+                self.assertEqual([f.read_text() for f in (ledger, theirs, moved)], before)
+        ledger.unlink(); hard.unlink()
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--json", proj / ".LEDGER" / "ownership.jsonl")
+        self.assertEqual(r.returncode, 2, r.stderr); self.assertFalse(ledger.exists())  # the disk may ignore case
 
     def test_path_registered_twice_is_proposed_once(self):
         proj = self.tmp / "proj"; proj.mkdir()

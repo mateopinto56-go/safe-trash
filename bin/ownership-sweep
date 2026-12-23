@@ -315,10 +315,12 @@ def sweep(a):
         return
     out = json.dumps(proposals, indent=2)
     if a.json:
-        book = ledger(a.project)
-        if os.path.realpath(a.json) == os.path.realpath(book) or \
-                os.path.exists(a.json) and book.exists() and os.path.samefile(a.json, book):
-            print(f"ownership-sweep: refusing --json {a.json}: it is the ledger", file=sys.stderr)
+        book, target = ledger(a.project), str(Path(a.json))  # Path drops a last "/", as the write below does
+        names = resolve(target), os.path.realpath(target)
+        # any project; without case, as the disk may ignore it. A hard link is only found for this project.
+        if any(n.casefold().endswith("/.ledger/ownership.jsonl") for n in names) or os.path.realpath(book) in names or \
+                os.path.exists(target) and book.exists() and os.path.samefile(target, book):
+            print(f"ownership-sweep: refusing --json {a.json}: it is the ledger of a project", file=sys.stderr)
             sys.exit(2)
         Path(a.json).write_text(out)
     else:

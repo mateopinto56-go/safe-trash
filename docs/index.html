@@ -49,8 +49,8 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json</c
   <p>Workers register what they create as <code>disposable</code> or <code>deliverable</code>. The sweep only proposes old disposable paths inside the project; applying needs the reviewed list and still goes through <code>safe-trash</code>. If anything in a folder was added or changed after it was registered, the folder is kept, with a warning.</p>
 
   <h2>Data-loss bugs in earlier versions</h2>
-  <p>All six are fixed in <code>v0.2.0</code>. <code>v0.1.1</code> still has the last four, and <code>v0.1.0</code> and any copy cloned before 22 December 2026 have them all. To update, run this inside your <code>safe-trash</code> folder:</p>
-  <pre><code>git fetch --tags &amp;&amp; git checkout v0.2.0</code></pre>
+  <p>All eight are fixed in <code>v0.2.1</code>. <code>v0.2.0</code> still has the last two, and <code>v0.1.1</code> has the last six. <code>v0.1.0</code> has all of them except the one about a registration cut short: it stopped with an error there. A copy cloned before 22 December 2026 can have all eight. To update, run this inside your <code>safe-trash</code> folder:</p>
+  <pre><code>git fetch --tags &amp;&amp; git checkout v0.2.1</code></pre>
   <ul>
     <li><strong><code>safe-trash</code> could lose the original path.</strong> If the log could not be written (full disk, no permission), the item was still moved and reported as trashed. The file is in the trash; only the record of where it came from is missing. On Linux, also look in the <code>.trashinfo</code> file.</li>
     <li><strong><code>ownership-sweep</code> could propose an old folder that held something recent or a deliverable.</strong> Applying that list moved the whole folder to the trash. Discard lists made with an earlier version and run <code>sweep</code> again. If you already applied one, look inside the trashed folders before you empty the trash.</li>
@@ -58,6 +58,8 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json</c
     <li><strong><code>safe-trash</code> could take your home folder inside another one.</strong> It refused your home folder, but not a folder that holds it, such as <code>/data</code> when your home is <code>/data/users/me</code>.</li>
     <li><strong>Both tools could take another file when a path had <code>..</code> after a symbolic link.</strong> <code>link/../x</code> is the <code>x</code> next to the target of the link, but they took the <code>x</code> next to the link. Look at the paths in the lists you applied and in the log.</li>
     <li><strong><code>ownership-sweep</code> could take something that you had removed from the list.</strong> On a disk that ignores capitals, as on most Macs, that happened when its folder was registered with other capitals (<code>Out</code> and <code>out/keep.txt</code>), or with the accent stored in another way. The file is inside that folder, in the trash.</li>
+    <li><strong><code>ownership-sweep</code> could skip a registration that followed one cut short.</strong> If the computer stopped or the disk filled up while <code>register</code> was writing, the next registration was skipped too, with a warning. If it marked a deliverable, the old folder that holds it could be proposed and moved to the trash. If you saw <code>skipping ledger line</code>, look inside the folders on the lists you applied.</li>
+    <li><strong><code>ownership-sweep sweep --json</code> could replace the ledger.</strong> If the file given to <code>--json</code> was the ledger of a project, or a link to it, the list was written over it and every registration in it was lost. If it happened to you, register everything again, the deliverables too.</li>
   </ul>
   <p>The README has <a href="https://github.com/mateopinto56-go/safe-trash#known-data-loss-bugs-in-earlier-versions">a command that lists the items with no recorded origin</a>.</p>
 
