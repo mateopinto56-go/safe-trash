@@ -10,7 +10,8 @@ disposable entries older than --days. Applying requires an explicit reviewed lis
 through safe-trash (never rm). Deliverables are never proposed, nor is an old folder that still
 holds something registered within --days. Apply with the same --days you used to make the list.
 A listed folder is kept, with a warning, if a proposal inside it is not listed. Every other path on the
-list that is not applied is named with the reason; the exit code is 1 if it was registered again.
+list that is not applied is named with the reason; the exit code is 1 if it was registered again, or if
+the list was made by an earlier version, which did not say when each path was registered.
 
 'register' also records what is there at that moment. Whatever was added, edited or replaced later is
 kept with a warning, and so is every folder that holds it: register the path again, once it is
@@ -261,7 +262,7 @@ def sweep(a):
             elif ts is not None and ts is not True and ts != latest[path]["ts"]:
                 print(f"kept {name}: registered again after the list was made, run sweep again", file=sys.stderr)
                 stale = True  # the reviewer did not see what it holds now
-            elif ts is None and path in proposed:
+            elif ts is None:
                 print(f"kept {name}: the list does not say when it was registered, as in earlier versions; run sweep again", file=sys.stderr)
                 stale = True
             elif path in proposed:

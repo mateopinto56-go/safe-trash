@@ -534,6 +534,14 @@ class Sweep(Base):
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
         self.assertEqual(r.returncode, 1, r.stderr); self.assertTrue((proj / "a").exists())
         self.assertNotIn("registered again", r.stderr); self.assertIn("does not say when it was registered", r.stderr)
+        led = proj / ".ledger" / "ownership.jsonl"; e = json.loads(led.read_text())
+        old = {k: v for k, v in dict(e, ts=e["ts"] - 30 * 86400).items() if k != "contents"}
+        for name, rows in (("ledger of that version too", [old]), ("registered again today", [old, e])):
+            with self.subTest(name):
+                led.write_text("".join(json.dumps(x) + "\n" for x in rows))
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7", "--apply", "--only-list", lst)
+                self.assertEqual(r.returncode, 1, r.stderr); self.assertTrue((proj / "a").exists())
+                self.assertIn("does not say when it was registered", r.stderr); self.assertNotIn("--days", r.stderr)
 
     def test_without_a_current_folder_absolute_paths_still_work(self):
         proj = self.tmp.resolve() / "proj"; proj.mkdir(); (proj / "a").write_text("x"); lst = self.tmp.resolve() / "l.json"; led = proj / ".ledger" / "ownership.jsonl"
