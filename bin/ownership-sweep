@@ -9,7 +9,7 @@ Each worker records what it creates in <project_dir>/.ledger/ownership.jsonl. 's
 disposable entries older than --days. Applying requires an explicit reviewed list and moves items
 through safe-trash (never rm). Deliverables are never proposed, nor is an old folder that still
 holds something registered within --days. Apply with the same --days you used to make the list.
-A listed folder is kept if a proposal inside it is not listed.
+A listed folder is kept, with a warning, if a proposal inside it is not listed.
 
 'register' also records what is there at that moment. Whatever was added, edited or replaced later is
 kept with a warning, and so is every folder that holds it: register the path again, once it is
@@ -127,14 +127,18 @@ def register(a):
     if not os.path.lexists(a.path):
         print(f"ownership-sweep: warning: {a.path} does not exist yet", file=sys.stderr)
     found = {}
+    unclear = a.kind == "disposable" and not os.path.lexists(a.path) and os.path.lexists(resolve(a.path))
     if a.kind == "disposable":
         try:
+            os.lstat(a.path)  # as written: "missing/../x" does not exist, even if x does
             found = contents(resolve(a.path))
         except OSError as err:
             print(f"ownership-sweep: warning: {a.path} will be kept until you register it again: {err.strerror}", file=sys.stderr)
     p = ledger(a.project)
     p.parent.mkdir(parents=True, exist_ok=True)
     entry = {"ts": time.time(), "path": absolute(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or "", "contents": found}
+    if unclear:  # "missing/../x" when x is there: nobody can tell what was meant, so sweep keeps it
+        entry["unclear"] = True
     with p.open("a") as fh:
         fh.write(json.dumps(entry) + "\n")
     print("registered", entry["path"])
@@ -185,6 +189,10 @@ def sweep(a):
             for folder in linked | ({p} if os.path.isdir(p) else set()):
                 st = os.stat(folder)
                 kept_folders.add((st.st_dev, st.st_ino))
+    for p, e in latest.items():
+        if e.get("unclear") and os.path.lexists(p):
+            held |= held_by(p)
+            print(f"kept {p}: it was registered by a path that does not exist as written, register it again by its own path", file=sys.stderr)
     known = {}  # path -> its state in each old disposable registration that covers it
     for path, e in latest.items():
         if e["kind"] == "disposable" and e["ts"] <= cutoff and isinstance(e.get("contents"), dict):
@@ -194,6 +202,7 @@ def sweep(a):
         """What is at a path that nobody registered as it is now. Raises OSError if any of it cannot be read."""
         return [path + rel for rel, state in contents(path).items() if state not in known.get(path + rel, [])]
     proposals = []
+    ids, ways = {}, {}  # what each proposal is and what leads to it: it can be gone when the list has been read
     for path, e in latest.items():
         if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
             continue
@@ -213,6 +222,7 @@ def sweep(a):
             print(f"kept {path}: {len(unknown)} item(s) not registered as they are now, such as {unknown[0]!r}; "
                   "if all of it can go, register it again", file=sys.stderr)
             continue
+        ids[path], ways[path] = (st.st_dev, st.st_ino), held_by(path)
         proposals.append({"path": path, "ts": e["ts"], "owner": e.get("owner", ""), "note": e.get("note", "")})
     if a.apply:
         if not a.only_list:
@@ -224,9 +234,11 @@ def sweep(a):
             print(f"kept {path}: registered again after the list was made, run sweep again", file=sys.stderr)
         # moving a folder would also take what the reviewer removed from the list
         left_out = [x["path"] for x in proposals if x["path"] not in allowed]
-        kept = set().union(*map(held_by, left_out))
-        todo = [p for p in (x["path"] for x in proposals if x["path"] in allowed)
-                if (os.lstat(p).st_dev, os.lstat(p).st_ino) not in kept]
+        kept = set().union(*(ways[p] | held_by(p) for p in left_out))
+        todo = [x["path"] for x in proposals if x["path"] in allowed and ids[x["path"]] not in kept]
+        for path in sorted(allowed - set(todo)):
+            why = "the same item was left out of the list under another path" if ids[path] in {ids[p] for p in left_out} else "something in it was left out of the list"
+            print(f"kept {path}: {why}", file=sys.stderr)
         failed = 0
         for path in sorted(todo, key=lambda p: p.count(os.sep), reverse=True):  # children before their folder
             # moving the earlier paths takes time: look again right before each move

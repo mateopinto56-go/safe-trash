@@ -223,6 +223,19 @@ class Hostile(Base):
             r = self.run_cmd(BIN / "safe-trash", flag)
             self.assertEqual(r.returncode, 0, flag); self.assertIn("usage", r.stdout); self.assertIn("Exit codes: 0", r.stdout)
 
+    def test_help_without_any_home_folder(self):
+        nobody = ["unshare", "-U", "--map-user=54321", "--map-group=54321"]  # a user that the system does not know
+        try: works = subprocess.run([*nobody, "true"], capture_output=True).returncode == 0
+        except OSError: works = False
+        if not works: self.skipTest("cannot run as an unknown user here")
+        for value in ({}, {"HOME": ""}):
+            env = {k: v for k, v in self.env.items() if k != "HOME"}; env.update(value)
+            r = subprocess.run([*nobody, str(BIN / "safe-trash"), "--help"], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("Exit codes: 0", r.stdout)
+            f = self.tmp / "a.txt"; f.write_text("x")
+            r = subprocess.run([*nobody, str(BIN / "safe-trash"), str(f)], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("set HOME", r.stderr); self.assertTrue(f.exists())
+
     def test_bare_double_dash_is_usage_error(self):
         r = self.run_cmd(BIN / "safe-trash", "--")
         self.assertEqual(r.returncode, 2); self.assertIn("usage", r.stderr)
@@ -362,6 +375,27 @@ class Sweep(Base):
         r = self.run_cmd(BIN / "ownership-sweep", "register", proj, proj / "later.txt", "--owner", "w", "--kind", "disposable")
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("warning", r.stderr)
         self.assertEqual(len((proj / ".ledger" / "ownership.jsonl").read_text().splitlines()), 1)
+
+    def test_a_path_that_does_not_exist_as_written_takes_nothing(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "x").write_text("somebody else's"); (proj / "file").write_text("x"); (proj / "dir").mkdir()
+        for written in ("missing/../x", "file/../x"):
+            with self.subTest(written):
+                r = self.run_cmd(BIN / "ownership-sweep", "register", proj, f"{proj}/{written}", "--owner", "w", "--kind", "disposable")
+                self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("does not exist yet", r.stderr); self.assertIn("will be kept until you register it again", r.stderr)
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0"); self.assertEqual(json.loads(r.stdout), []); self.assertIn("kept", r.stderr)
+        self.assertEqual(len(self.propose(proj, (f"{proj}/dir/../x", "disposable"))), 1)
+
+    def test_a_path_that_does_not_exist_as_written_keeps_its_folder(self):
+        proj = self.tmp / "proj"; (proj / "out").mkdir(parents=True); keep = proj / "out" / "keep.txt"; keep.write_text("x"); lst = self.tmp / "l.json"
+        for written in ("missing/../out/keep.txt", "out/keep.txt/"):
+            with self.subTest(written):
+                rows = self.propose(proj, (proj / "out", "disposable"), (f"{proj}/{written}", "disposable"))
+                lst.write_text(json.dumps([x for x in rows if not x["path"].endswith("keep.txt")]))  # the reviewer only wants the folder to go
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+                self.assertTrue(keep.exists(), r.stdout); self.assertIn("does not exist as written", r.stderr)
+        self.assertEqual(len(self.propose(proj, (keep, "disposable"))), 2)  # registered by its own path, both can go again
+        one, two = proj / "one", proj / "two"; one.write_text("x"); os.link(one, two)  # the same file by another path
+        self.assertNotIn(str(one.resolve()), [r["path"] for r in self.propose(proj, (one, "disposable"), (f"{two}/", "disposable"))])
 
     def test_negative_or_nan_days_is_rejected(self):
         proj = self.tmp / "proj"; proj.mkdir()
@@ -539,6 +573,46 @@ class Sweep(Base):
                     self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
                     self.assertEqual(keep.exists(), kept); self.assertFalse(go.exists())
         if not tried: self.skipTest("file system keeps both spellings apart")
+
+    def apply_while_waiting(self, proj, rows, change, env=None):
+        """Apply a list that arrives through a named pipe: change() runs after the proposals are made and before the list is read."""
+        pipe = self.tmp / f"{proj.name}.pipe"; os.mkfifo(pipe)
+        p = subprocess.Popen([str(BIN / "ownership-sweep"), "sweep", str(proj), "--days", "0", "--apply", "--only-list", str(pipe)], env=env or self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        end = time.time() + 30
+        while True:
+            try:
+                fd = os.open(pipe, os.O_WRONLY | os.O_NONBLOCK); break  # it only opens when somebody is reading
+            except OSError:
+                if time.time() > end or p.poll() is not None: p.kill(); self.fail("nobody read the list: " + p.communicate()[1])
+                time.sleep(0.01)
+        change()
+        with os.fdopen(fd, "w") as fh: fh.write(json.dumps(rows))
+        out, err = p.communicate(timeout=30)
+        return p.returncode, out, err
+
+    def test_a_path_that_disappears_does_not_stop_the_others(self):
+        proj = self.tmp / "proj"; proj.mkdir(); gone, go = proj / "gone.txt", proj / "go.txt"; gone.write_text("x"); go.write_text("x")
+        rows = self.propose(proj, (gone, "disposable"), (go, "disposable"))
+        code, out, err = self.apply_while_waiting(proj, rows, lambda: gone.rename(self.tmp / "aside"))
+        self.assertNotIn("Traceback", err); self.assertFalse(go.exists()); self.assertIn("applied 1 of 2", out)
+        self.assertEqual(code, 1); self.assertIn("gone.txt: cannot read all of it", err)
+
+    def test_a_folder_that_comes_back_still_keeps_what_was_left_out(self):
+        proj = self.tmp / "proj"; out, keep, go = proj / "out", proj / "out" / "keep.txt", proj / "a" / "b" / "go.txt"
+        for f in (keep, go): f.parent.mkdir(parents=True); f.write_text("x")
+        rows = self.propose(proj, (out, "disposable"), (keep, "disposable"), (go, "disposable")); self.assertEqual(len(rows), 3)
+        env = self.fake_tool("mv", f'[ ! -e "{self.tmp}/aside" ] || /bin/mv "{self.tmp}/aside" "{out}"\n/bin/mv "$@"')  # it is back before its turn
+        _, said, err = self.apply_while_waiting(proj, [x for x in rows if x["path"] != os.path.realpath(keep)], lambda: out.rename(self.tmp / "aside"), env)
+        self.assertNotIn("Traceback", err); self.assertTrue(keep.exists(), err); self.assertFalse(go.exists()); self.assertIn("applied 1 of 3", said)
+
+    def test_what_is_kept_for_something_left_out_is_named(self):
+        proj = self.tmp.resolve() / "proj"; keep = proj / "out" / "keep.txt"; keep.parent.mkdir(parents=True); keep.write_text("x")
+        one, two, go = proj / "one", proj / "two", proj / "go.txt"; one.write_text("x"); os.link(one, two); go.write_text("x")
+        rows = self.propose(proj, *((p, "disposable") for p in (keep.parent, keep, one, two, go)))
+        lst = self.tmp / "l.json"; lst.write_text(json.dumps([x for x in rows if x["path"] not in (str(keep), str(two))]))
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("applied 1 of 5", r.stdout); self.assertFalse(go.exists()); self.assertTrue(keep.exists() and one.exists())
+        self.assertEqual(sorted(r.stderr.splitlines()), [f"kept {one}: the same item was left out of the list under another path", f"kept {keep.parent}: something in it was left out of the list"])
 
     def test_disposable_inside_a_deliverable_folder_is_not_proposed(self):
         proj = self.tmp / "proj"; (proj / "out" / "sub").mkdir(parents=True); (proj / "out" / "sub" / "draft.txt").write_text("x")

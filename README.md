@@ -62,12 +62,14 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 ## Known limits
 
-Register a path when it is finished: if a worker keeps writing to it, `sweep` keeps it until you register it again, and its age counts from that moment. Check the contents of each folder before you apply a list; opening it in Finder can add a `.DS_Store`, which counts as a change. `sweep --apply` looks again right before each move: if a path changed, or anything was registered in the meantime, it is kept. A path registered again after the list was made is kept too, unless you wrote the list by hand as plain paths. When something on the list is kept for these reasons, the exit code is 1; a path that had already changed before `--apply` started is only reported, and the exit code is 0. `ownership-sweep` can still take something you want when:
+Register a path when it is finished: if a worker keeps writing to it, `sweep` keeps it until you register it again, and its age counts from that moment. Check the contents of each folder before you apply a list; opening it in Finder can add a `.DS_Store`, which counts as a change. `sweep --apply` looks again right before each move: if a path changed, or anything was registered in the meantime, it is kept. A path registered again after the list was made is kept too, unless you wrote the list by hand as plain paths. When something on the list is kept for these reasons, the exit code is 1; a path that had already changed before `--apply` started is only reported, and the exit code is 0. The same goes for a folder that is kept because something in it was left out of the list. `ownership-sweep` can still take something you want when:
 
 - it was already inside the folder when the folder was registered as disposable: all of it counts as registered, whoever made it, also if it is registered only in the `.ledger` of a subproject;
 - the ledger line that marks it as a deliverable or as recent is damaged (a damaged line is skipped with a warning, and the exit code is still 0);
 - it was registered long ago and is inside a folder registered recently: registering a folder does not protect older entries inside it;
 - it was edited keeping the same size and modification time, or it arrives in the instant between the check and the move.
+
+A path that does not exist as you wrote it, such as `missing/../x`, is registered with a warning, but whatever is there, and every folder that holds it, is kept until you register it by its own path.
 
 `safe-trash` prints `trashed:` if `mv` reports success without moving the item; the item then stays where it was. In the log, a line break in a name and a literal `\n` look the same.
 
