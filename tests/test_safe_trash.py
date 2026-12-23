@@ -491,6 +491,43 @@ class Sweep(Base):
         r = self.run_cmd(*apply)
         self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((proj / "tmp").exists())
 
+    def test_what_is_on_the_list_and_not_applied_is_named(self):
+        proj = self.tmp.resolve() / "proj"; proj.mkdir(); led = proj / ".ledger" / "ownership.jsonl"; lst = self.tmp / "l.json"
+        def register(name, kind="disposable", days=0):
+            self.assertEqual(self.run_cmd(BIN / "ownership-sweep", "register", proj, proj / name, "--owner", "w", "--kind", kind).returncode, 0)
+            rows = [json.loads(x) for x in led.read_text().splitlines()]; rows[-1]["ts"] -= days * 86400
+            led.write_text("".join(json.dumps(x) + "\n" for x in rows))
+        for name in ("again", "changed", "gone", "go", "new", "report", "box/recent", "out/draft"):
+            (proj / name).parent.mkdir(exist_ok=True); (proj / name).write_text("x")
+        for name in ("again", "changed", "gone", "go", "box", "out/draft"): register(name, days=30)
+        self.assertEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7", "--json", lst).returncode, 0)
+        old = {Path(x["path"]).name: x for x in json.loads(lst.read_text())}; self.assertEqual(len(old), 6)
+        for name in ("again", "new", "box/recent"): register(name)
+        for name in ("report", "out"): register(name, "deliverable", 30)
+        (proj / "changed").write_text("mine"); (proj / "gone").unlink()
+        rows = json.loads(led.read_text().splitlines()[-4]); self.assertTrue(rows["path"].endswith("new"))
+        def apply(rows, code, *said, applied=0):
+            lst.write_text(json.dumps(rows)); before = sorted(proj.rglob("*"))
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "7", "--apply", "--only-list", lst)
+            self.assertEqual(r.returncode, code, r.stderr); self.assertIn(f"applied {applied} of", r.stdout)
+            self.assertEqual(len(before) - len(sorted(proj.rglob("*"))), applied)
+            on_list = [x for x in r.stderr.splitlines() if any(f" {p}: " in x for p in (y if isinstance(y, str) else y["path"] for y in rows))]
+            self.assertEqual(len(on_list), len(said), r.stderr)
+            for line, why in zip(on_list, said): self.assertIn(why, line)
+        with self.subTest("registered again, too recent to be proposed"):
+            apply([old["again"]], 1, "registered again after the list was made")
+        with self.subTest("list made with fewer days"):
+            apply([dict(old["again"], path=rows["path"], ts=rows["ts"])], 0, "less than 7 days ago")
+        with self.subTest("changed before the check: said once"):
+            apply([old["changed"]], 0, "not registered as they are now")
+        with self.subTest("the others"):
+            apply([str(proj / "nothing"), "bad\0/path", old["gone"], str(proj / "report"), old["box"], old["draft"]], 0, "not registered in this project",
+                  "not registered in this project", "not there", "registered as deliverable", "a deliverable or something recent", "inside a deliverable folder")
+        with self.subTest("another spelling of a proposal"):
+            apply([f"{proj}//go"], 0, f"as {proj}/go")
+        with self.subTest("both spellings"):
+            apply([f"{proj}//go", f"{proj}/go"], 0, applied=1)
+
     def test_folder_that_cannot_be_read_whole_is_kept(self):
         proj = self.tmp / "proj"; priv = proj / "tmp" / "priv"; priv.mkdir(parents=True); (priv / "n").write_text("x")
         self.assertEqual(len(self.propose(proj, (proj / "tmp", "disposable"))), 1)

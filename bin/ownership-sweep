@@ -9,7 +9,8 @@ Each worker records what it creates in <project_dir>/.ledger/ownership.jsonl. 's
 disposable entries older than --days. Applying requires an explicit reviewed list and moves items
 through safe-trash (never rm). Deliverables are never proposed, nor is an old folder that still
 holds something registered within --days. Apply with the same --days you used to make the list.
-A listed folder is kept, with a warning, if a proposal inside it is not listed.
+A listed folder is kept, with a warning, if a proposal inside it is not listed. Every other path on the
+list that is not applied is named with the reason; the exit code is 1 if it was registered again.
 
 'register' also records what is there at that moment. Whatever was added, edited or replaced later is
 kept with a warning, and so is every folder that holds it: register the path again, once it is
@@ -202,17 +203,28 @@ def sweep(a):
         """What is at a path that nobody registered as it is now. Raises OSError if any of it cannot be read."""
         return [path + rel for rel, state in contents(path).items() if state not in known.get(path + rel, [])]
     proposals = []
+    why_not = {}  # why a registered path is not proposed, "" if that has been said already
     ids, ways = {}, {}  # what each proposal is and what leads to it: it can be gone when the list has been read
     for path, e in latest.items():
-        if e["kind"] != "disposable" or e["ts"] > cutoff or not os.path.lexists(path):
+        if e["kind"] != "disposable":
+            why_not[path] = f"it is registered as {e['kind']}"
+            continue
+        if e["ts"] > cutoff:
+            why_not[path] = f"it was registered less than {a.days:g} days ago; use the --days that the list was made with"
+            continue
+        if not os.path.lexists(path):
             continue
         if not path.startswith(root + os.sep):
+            why_not[path] = "it is outside the project"
             continue  # never propose anything outside the project
         st = os.lstat(path)
         if (st.st_dev, st.st_ino) in held:
+            why_not[path] = "" if e.get("unclear") else "a deliverable or something recent is in it or needs it"
             continue  # trashing it would take or break a deliverable or something recent
         if any((d.st_dev, d.st_ino) in kept_folders for d in (os.stat(f) for f in Path(path).parents)):
-            continue  # it lives inside a deliverable folder
+            why_not[path] = "it is inside a deliverable folder"
+            continue
+        why_not[path] = ""
         try:
             unknown = unregistered(path)
         except OSError as err:
@@ -229,9 +241,28 @@ def sweep(a):
             sys.exit("--apply needs --only-list with a reviewed list")
         listed = read_only_list(a.only_list)
         allowed = {x["path"] for x in proposals if listed.get(x["path"]) is True or listed.get(x["path"]) == x["ts"]}
-        stale = [x["path"] for x in proposals if x["path"] in listed and x["path"] not in allowed]
-        for path in stale:  # the reviewer did not see what it holds now
-            print(f"kept {path}: registered again after the list was made, run sweep again", file=sys.stderr)
+        proposed = {x["path"] for x in proposals}
+        stale = False
+        for name, ts in listed.items():  # say why each path on the list that is not applied is left alone
+            if name in allowed:
+                continue
+            try:
+                path = resolve(name)
+            except (OSError, ValueError):  # not a possible path
+                path = name
+            if path != name and path in listed:
+                continue  # the same path, also listed as sweep writes it
+            if path not in latest:
+                print(f"skipped {name}: it is not registered in this project", file=sys.stderr)
+            elif not os.path.lexists(path):
+                print(f"skipped {name}: it is not there", file=sys.stderr)
+            elif ts is not True and ts != latest[path]["ts"] and (ts is not None or path in proposed):
+                print(f"kept {name}: registered again after the list was made, run sweep again", file=sys.stderr)
+                stale = True  # the reviewer did not see what it holds now
+            elif path in proposed:
+                print(f"kept {name}: write it in the list as {path}", file=sys.stderr)
+            elif why_not.get(path, "it was not there a moment ago"):
+                print(f"kept {name}: {why_not.get(path, 'it was not there a moment ago')}", file=sys.stderr)
         # moving a folder would also take what the reviewer removed from the list
         left_out = [x["path"] for x in proposals if x["path"] not in allowed]
         kept = set().union(*(ways[p] | held_by(p) for p in left_out))
