@@ -535,6 +535,20 @@ class Sweep(Base):
         self.assertEqual(r.returncode, 1, r.stderr); self.assertTrue((proj / "a").exists())
         self.assertNotIn("registered again", r.stderr); self.assertIn("does not say when it was registered", r.stderr)
 
+    def test_without_a_current_folder_absolute_paths_still_work(self):
+        proj = self.tmp.resolve() / "proj"; proj.mkdir(); (proj / "a").write_text("x"); lst = self.tmp.resolve() / "l.json"; led = proj / ".ledger" / "ownership.jsonl"
+        def run(*args):
+            work = self.tmp / "work"; work.mkdir()
+            return self.run_cmd("sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", work.resolve(), BIN / "ownership-sweep", *args)
+        new = ("--owner", "w", "--kind", "disposable")
+        for args in (("register", proj, "a", *new), ("register", "proj", proj / "a", *new), ("sweep", "proj"), ("sweep", proj, "--json", "l.json")):
+            with self.subTest(args):
+                r = run(*args); self.assertNotEqual(r.returncode, 0); self.assertNotIn("Traceback", r.stderr); self.assertIn("use absolute paths", r.stderr)
+                self.assertFalse(led.exists())
+        r = run("register", proj, proj / "a", *new); self.assertEqual(r.returncode, 0, r.stderr)
+        r = run("sweep", proj, "--days", "0", "--json", lst); self.assertEqual(r.returncode, 0, r.stderr)
+        r = run("sweep", proj, "--days", "0", "--apply", "--only-list", lst); self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((proj / "a").exists())
+
     def test_folder_that_cannot_be_read_whole_is_kept(self):
         proj = self.tmp / "proj"; priv = proj / "tmp" / "priv"; priv.mkdir(parents=True); (priv / "n").write_text("x")
         self.assertEqual(len(self.propose(proj, (proj / "tmp", "disposable"))), 1)

@@ -47,7 +47,9 @@ def read_entries(project):
 def absolute(path):
     """Like os.path.abspath, but "link/.." is the folder above the target of the link, as for the system."""
     done = os.sep
-    for part in os.path.join(os.getcwd(), path).split(os.sep):
+    if not os.path.isabs(path):  # only then: the current folder may not exist any more
+        path = os.path.join(os.getcwd(), path)
+    for part in path.split(os.sep):
         if part == "..":
             done = os.path.dirname(os.path.realpath(done))
         elif part not in ("", "."):
@@ -313,7 +315,14 @@ def main():
     s.add_argument("--json"); s.add_argument("--apply", action="store_true"); s.add_argument("--only-list")
     s.set_defaults(fn=sweep)
     a = ap.parse_args()
-    a.fn(a)
+    try:
+        a.fn(a)
+    except FileNotFoundError:
+        try:
+            os.getcwd()
+        except FileNotFoundError:
+            sys.exit("ownership-sweep: the current folder does not exist any more: use absolute paths")
+        raise
 
 if __name__ == "__main__":
     main()
