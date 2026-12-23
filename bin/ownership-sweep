@@ -17,7 +17,7 @@ the list was made by an earlier version, which did not say when each path was re
 kept with a warning, and so is every folder that holds it: register the path again, once it is
 finished, to accept its current contents. Entries made by a version that did not record this are kept too.
 """
-import argparse, json, os, stat, subprocess, sys, time
+import argparse, json, os, re, stat, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -25,12 +25,22 @@ HERE = Path(__file__).resolve().parent
 def ledger(project):
     return Path(project) / ".ledger" / "ownership.jsonl"
 
+def records(text):
+    """(line number, record) of a ledger. A record cut short has no line break, so the next one is on its line."""
+    for n, line in enumerate(text.splitlines(), 1):
+        try:
+            json.loads(line)
+            yield n, line
+        except ValueError:  # inside a string the quotes are escaped, so this only matches where a record starts
+            for part in re.split(r'(?!^)(?={"ts": )', line):
+                yield n, part
+
 def read_entries(project):
     f = ledger(project)
     if not f.exists():
         return []
     entries = []
-    for n, line in enumerate(f.read_text().splitlines(), 1):
+    for n, line in records(f.read_text()):
         if not line.strip():
             continue
         try:

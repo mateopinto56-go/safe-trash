@@ -320,6 +320,19 @@ class Sweep(Base):
         self.assertEqual(len(json.loads(r.stdout)), 1)
         self.assertIn("skipping ledger line 2", r.stderr)
 
+    def test_record_cut_short_does_not_take_the_next_one(self):
+        for cut, proposed in ((1, ["s.txt"]), (20, [])):  # only the line break is missing, or part of the record too
+            with self.subTest(cut=cut):
+                proj = self.tmp / f"proj{cut}"; keep = proj / "out" / "keep.txt"; keep.parent.mkdir(parents=True); keep.write_text("x")
+                (proj / "s.txt").write_text("x"); ledger = proj / ".ledger" / "ownership.jsonl"
+                self.propose(proj, (proj / "out", "disposable"), (proj / "s.txt", "disposable"))
+                ledger.write_text(ledger.read_text()[:-cut])
+                self.run_cmd(BIN / "ownership-sweep", "register", proj, keep, "--owner", "w", "--kind", "deliverable")
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual([Path(p["path"]).name for p in json.loads(r.stdout)], proposed)
+                self.assertEqual("skipping ledger line 2" in r.stderr, cut > 1, r.stderr)
+
     def test_only_list_of_plain_paths(self):
         proj = self.tmp / "proj"; proj.mkdir()
         old = proj / "scratch.txt"; old.write_text("x")
