@@ -11,13 +11,13 @@ through safe-trash (never rm). Deliverables are never proposed, nor is an old fo
 holds something registered within --days. Apply with the same --days you used to make the list.
 A listed folder is kept, with a warning, if a proposal inside it is not listed. Every other path on the
 list that is not applied is named with the reason; the exit code is 1 if it was registered again, or if
-the list was made by an earlier version, which did not say when each path was registered.
+the list was made by v0.1.0 or v0.1.1, which did not say when each path was registered.
 
 'register' also records what is there at that moment. Whatever was added, edited or replaced later is
 kept with a warning, and so is every folder that holds it: register the path again, once it is
 finished, to accept its current contents. Entries made by a version that did not record this are kept too.
 """
-import argparse, json, os, re, stat, subprocess, sys, time
+import argparse, json, mmap, os, re, stat, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -28,12 +28,25 @@ def ledger(project):
 def records(text):
     """(line number, record) of a ledger. A record cut short has no line break, so the next one is on its line."""
     for n, line in enumerate(text.splitlines(), 1):
-        try:
-            json.loads(line)
-            yield n, line
-        except ValueError:  # inside a string the quotes are escaped, so this only matches where a record starts
-            for part in re.split(r'(?!^)(?={"ts": )', line):
-                yield n, part
+        glued = line.lstrip("\0")[:1] in ("{", "[", "]")  # not a line that somebody commented out; a list may have been written over it
+        while line:
+            try:
+                end = json.JSONDecoder().raw_decode(line)[1]
+            except ValueError:
+                end = 0
+            if not end or line[end:end + 1] != "{":  # inside a string the quotes are escaped, so this only finds where a record starts
+                end = line.find('{"ts": ', 1) if glued and line[end:].strip() else -1
+            if end < 0:
+                end = len(line)
+            yield n, line[:end]
+            line = line[end:]
+
+def holds_registrations(path):
+    """Whether there is any record in a file, whatever its name. A list of proposals has none: inside a string the quotes are escaped."""
+    if not os.path.isfile(path) or not os.path.getsize(path):  # a pipe or /dev/null has nothing to lose
+        return False
+    with open(path, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        return bool(re.search(rb'\{\s*"ts"\s*:|"kind"\s*:\s*"(disposable|deliverable)"', data))
 
 def read_entries(project):
     f = ledger(project)
@@ -46,11 +59,11 @@ def read_entries(project):
         try:
             e = json.loads(line)
         except ValueError as err:
-            print(f"skipping ledger line {n}: invalid JSON ({err})", file=sys.stderr)
+            print(f"skipping a damaged record on ledger line {n}: invalid JSON ({err})", file=sys.stderr)
             continue
         if not isinstance(e, dict) or not isinstance(e.get("path"), str) or "kind" not in e \
                 or not isinstance(e.get("ts"), (int, float)):
-            print(f"skipping ledger line {n}: missing path, kind or ts", file=sys.stderr)
+            print(f"skipping a damaged record on ledger line {n}: missing path, kind or ts", file=sys.stderr)
             continue
         entries.append(e)
     return entries
@@ -279,7 +292,7 @@ def sweep(a):
                 print(f"kept {name}: registered again after the list was made, run sweep again", file=sys.stderr)
                 stale = True  # the reviewer did not see what it holds now
             elif ts is None:
-                print(f"kept {name}: the list does not say when it was registered, as in earlier versions; run sweep again", file=sys.stderr)
+                print(f"kept {name}: the list does not say when it was registered, as in v0.1.0 and v0.1.1; run sweep again", file=sys.stderr)
                 stale = True
             elif path in proposed:
                 print(f"kept {name}: write it in the list as {path}", file=sys.stderr)
@@ -315,12 +328,14 @@ def sweep(a):
         return
     out = json.dumps(proposals, indent=2)
     if a.json:
-        book, target = ledger(a.project), str(Path(a.json))  # Path drops a last "/", as the write below does
-        names = resolve(target), os.path.realpath(target)
-        # any project; without case, as the disk may ignore it. A hard link is only found for this project.
-        if any(n.casefold().endswith("/.ledger/ownership.jsonl") for n in names) or os.path.realpath(book) in names or \
-                os.path.exists(target) and book.exists() and os.path.samefile(target, book):
-            print(f"ownership-sweep: refusing --json {a.json}: it is the ledger of a project", file=sys.stderr)
+        target = str(Path(a.json))  # Path drops a last "/", as the write below does
+        try:
+            taken = holds_registrations(target)
+        except OSError as err:
+            sys.exit(f"--json: cannot read {a.json}, so it is not replaced: {err.strerror}")
+        # by name too, for a ledger with nothing in it yet; without case, as the disk may ignore it
+        if taken or any(n.casefold().endswith("/.ledger/ownership.jsonl") for n in (absolute(target), os.path.realpath(target))):
+            print(f"ownership-sweep: refusing --json {a.json}: it is the ledger of a project, or a copy of one", file=sys.stderr)
             sys.exit(2)
         Path(a.json).write_text(out)
     else:
@@ -341,10 +356,8 @@ def main():
     a = ap.parse_args()
     try:
         a.fn(a)
-    except FileNotFoundError:
-        try:
-            os.getcwd()
-        except FileNotFoundError:
+    except FileNotFoundError as err:
+        if err.filename is None:  # os.getcwd() is the only one that does not say what is missing
             sys.exit("ownership-sweep: the current folder does not exist any more: use absolute paths")
         raise
 

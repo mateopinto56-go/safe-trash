@@ -318,7 +318,7 @@ class Sweep(Base):
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len(json.loads(r.stdout)), 1)
-        self.assertIn("skipping ledger line 2", r.stderr)
+        self.assertIn("skipping a damaged record on ledger line 2", r.stderr)
 
     def test_record_cut_short_does_not_take_the_next_one(self):
         for cut, proposed in ((1, ["s.txt"]), (20, [])):  # only the line break is missing, or part of the record too
@@ -331,7 +331,7 @@ class Sweep(Base):
                 r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual([Path(p["path"]).name for p in json.loads(r.stdout)], proposed)
-                self.assertEqual("skipping ledger line 2" in r.stderr, cut > 1, r.stderr)
+                self.assertEqual("skipping a damaged record on ledger line 2" in r.stderr, cut > 1, r.stderr)
 
     def test_name_that_looks_like_a_record_is_not_split(self):
         proj = self.tmp / "proj"; proj.mkdir(); ledger = proj / ".ledger" / "ownership.jsonl"
@@ -339,7 +339,22 @@ class Sweep(Base):
         self.propose(proj, (odd, "disposable")); ledger.write_text(ledger.read_text()[:-20])
         self.assertEqual([Path(p["path"]).name for p in self.propose(proj, (other, "disposable"))], ["s.txt"])
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
-        self.assertEqual(r.stderr.count("skipping ledger line 1"), 1, r.stderr)
+        self.assertEqual(r.stderr.count("skipping a damaged record on ledger line 1"), 1, r.stderr)
+
+    def test_only_the_damaged_record_of_a_line_is_skipped(self):
+        proj = self.tmp / "proj"; keep = proj / "out" / "keep.txt"; keep.parent.mkdir(parents=True); keep.write_text("x")
+        ledger = proj / ".ledger" / "ownership.jsonl"
+        self.propose(proj, (proj / "out", "disposable"), (keep, "deliverable"))
+        folder, deliverable = ledger.read_text().splitlines()
+        for text, proposed in ((deliverable + '{"t' + folder, []), (deliverable + '{"t', []), ("\0\0" + deliverable + folder, []),
+                               ("[]" + deliverable + "\n" + folder, []), ('[\n  {\n    "path": "x"\n  }\n]' + deliverable + "\n" + folder, []),  # a list was written over it
+                               ("# " + folder, []), ("// " + folder, []), (folder + "  # not yet", []), (folder, ["out"])):  # commented out by hand
+            with self.subTest(text[:12] + "..." + text[-12:]):
+                ledger.write_text(text + "\n")
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual([Path(p["path"]).name for p in json.loads(r.stdout)], proposed)
+                self.assertEqual("on ledger line" in r.stderr, text != folder, r.stderr)
 
     def test_only_list_of_plain_paths(self):
         proj = self.tmp / "proj"; proj.mkdir()
@@ -391,6 +406,40 @@ class Sweep(Base):
         ledger.unlink(); hard.unlink()
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--json", proj / ".LEDGER" / "ownership.jsonl")
         self.assertEqual(r.returncode, 2, r.stderr); self.assertFalse(ledger.exists())  # the disk may ignore case
+
+    def test_json_output_never_replaces_registrations_under_any_name(self):
+        proj, other = self.tmp / "proj", self.tmp / "other"; proj.mkdir(); other.mkdir()
+        shared, theirs = self.tmp / "shared", other / ".ledger"; shared.mkdir(); theirs.symlink_to(shared)
+        (other / "a").write_text("x"); self.propose(other, (other / "a", "disposable"))
+        ledger = shared / "ownership.jsonl"; entry = ledger.read_text()
+        link, hard, copy = self.tmp / "link", self.tmp / "hard", self.tmp / "copy"
+        link.symlink_to(theirs / "ownership.jsonl"); os.link(ledger, hard)
+        for out in (theirs / "ownership.jsonl", ledger, link, hard):
+            with self.subTest(out.name):
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--json", out)
+                self.assertEqual(r.returncode, 2, r.stderr); self.assertEqual(ledger.read_text(), entry)
+        for text in (entry[:-20], "\0" * 5000 + entry, "[]" + entry, json.dumps(json.loads(entry), separators=(",", ":"), sort_keys=True), "x" * 5000000 + entry):
+            with self.subTest(text[:12]):
+                copy.write_text(text)
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--json", copy)
+                self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("is the ledger", r.stderr); self.assertEqual(copy.read_text(), text)
+
+    def test_json_output_replaces_anything_else(self):
+        proj = self.tmp / "proj"; proj.mkdir(); odd = proj / '{"ts": 1, "kind": "disposable"}'; odd.write_text("x"); self.propose(proj, (odd, "disposable"))
+        out = self.tmp / "out"
+        for before in ("", "[]", None, "notes", "[\n"):  # None: the list of the last time, with that name in it
+            with self.subTest(before):
+                if before is not None: out.write_text(before)
+                for _ in range(2):
+                    r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", out)
+                    self.assertEqual((r.returncode, r.stderr), (0, "")); self.assertEqual([p["path"] for p in json.loads(out.read_text())], [str(odd.resolve())])
+        self.assertEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", "/dev/null").returncode, 0)
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", "/dev/stdout")  # a pipe here
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(len(json.loads(r.stdout)), 1)
+        if os.getuid():
+            out.chmod(0o200); before = out.stat().st_size
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", out)
+            self.assertEqual(r.returncode, 1, r.stderr); self.assertIn("cannot read", r.stderr); self.assertNotIn("Traceback", r.stderr); self.assertEqual(out.stat().st_size, before)
 
     def test_path_registered_twice_is_proposed_once(self):
         proj = self.tmp / "proj"; proj.mkdir()
