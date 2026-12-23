@@ -157,8 +157,14 @@ def read_only_list(name):
         sys.exit(f"--only-list: {name} is not valid JSON")
     if not isinstance(data, list):
         sys.exit(f"--only-list: {name} must be a JSON list")
-    pairs = ((x.get("path"), x.get("ts")) if isinstance(x, dict) else (x, True) for x in data)
-    return {p: ts for p, ts in pairs if isinstance(p, str)}
+    listed = {}
+    for x in data:
+        path, ts = (x.get("path"), x.get("ts")) if isinstance(x, dict) else (x, True)
+        if isinstance(path, str):
+            listed[path] = ts
+        else:
+            print(f"skipped an item on the list that has no path: {json.dumps(x)[:200]}", file=sys.stderr)
+    return listed
 
 def ledger_state(project):
     """Changes whenever something is registered."""
@@ -222,7 +228,7 @@ def sweep(a):
             continue  # never propose anything outside the project
         st = os.lstat(path)
         if (st.st_dev, st.st_ino) in held:
-            why_not[path] = "" if e.get("unclear") else "a deliverable or something recent is in it or needs it"
+            why_not[path] = "" if e.get("unclear") else "something that has to stay is in it or needs it"
             continue  # trashing it would take or break a deliverable or something recent
         if any((d.st_dev, d.st_ino) in kept_folders for d in (os.stat(f) for f in Path(path).parents)):
             why_not[path] = "it is inside a deliverable folder"

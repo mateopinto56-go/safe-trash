@@ -522,7 +522,11 @@ class Sweep(Base):
             apply([old["changed"]], 0, "not registered as they are now")
         with self.subTest("the others"):
             apply([str(proj / "nothing"), "bad\0/path", old["gone"], str(proj / "report"), old["box"], old["draft"]], 0, "not registered in this project",
-                  "not registered in this project", "not there", "registered as deliverable", "a deliverable or something recent", "inside a deliverable folder")
+                  "not registered in this project", "not there", "registered as deliverable", "something that has to stay", "inside a deliverable folder")
+        with self.subTest("items without a path"):
+            lst.write_text(json.dumps([{"Path": "/x"}, ["/x"], 5, None]))
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--apply", "--only-list", lst)
+            self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(r.stderr.count("has no path: "), 4)
         with self.subTest("another spelling of a proposal"):
             apply([f"{proj}//go"], 0, f"as {proj}/go")
         with self.subTest("both spellings"):
