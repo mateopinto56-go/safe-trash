@@ -315,6 +315,11 @@ def sweep(a):
         return
     out = json.dumps(proposals, indent=2)
     if a.json:
+        book = ledger(a.project)
+        if os.path.realpath(a.json) == os.path.realpath(book) or \
+                os.path.exists(a.json) and book.exists() and os.path.samefile(a.json, book):
+            print(f"ownership-sweep: refusing --json {a.json}: it is the ledger", file=sys.stderr)
+            sys.exit(2)
         Path(a.json).write_text(out)
     else:
         print(out)

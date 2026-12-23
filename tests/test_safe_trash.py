@@ -349,6 +349,23 @@ class Sweep(Base):
             r = self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply", "--only-list", lst)
             self.assertNotEqual(r.returncode, 0, lst); self.assertNotIn("Traceback", r.stderr)
 
+    def test_json_output_never_replaces_the_ledger(self):
+        proj = self.tmp / "proj"; proj.mkdir(); f = proj / "scratch.txt"; f.write_text("x")
+        ledger = proj / ".ledger" / "ownership.jsonl"
+        self.propose(proj, (f, "disposable")); before = ledger.read_text()
+        soft, hard = self.tmp / "soft", self.tmp / "hard"; soft.symlink_to(ledger); os.link(ledger, hard)
+        for out in (ledger, soft, hard):
+            with self.subTest(out.name):
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", out)
+                self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("is the ledger", r.stderr)
+                self.assertEqual(ledger.read_text(), before)
+        listed = self.tmp / "l.json"; listed.write_text("an older list")
+        self.assertEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", listed).returncode, 0)
+        self.assertEqual(len(json.loads(listed.read_text())), 1)
+        ledger.unlink()  # nor takes its place before anything is registered
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--json", ledger)
+        self.assertEqual(r.returncode, 2, r.stderr); self.assertFalse(ledger.exists())
+
     def test_path_registered_twice_is_proposed_once(self):
         proj = self.tmp / "proj"; proj.mkdir()
         old = proj / "scratch.txt"; old.write_text("x")
