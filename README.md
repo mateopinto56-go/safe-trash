@@ -15,6 +15,14 @@ Docs site: <https://mateopinto56-go.github.io/safe-trash/>
 
 ## Install
 
+With [uv](https://docs.astral.sh/uv/), one command puts `safe-trash` and `ownership-sweep` on your PATH:
+
+```sh
+uv tool install git+https://github.com/mateopinto56-go/safe-trash
+```
+
+Or from a clone:
+
 ```sh
 git clone https://github.com/mateopinto56-go/safe-trash.git && cd safe-trash
 chmod +x bin/*

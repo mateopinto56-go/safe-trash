@@ -1,4 +1,4 @@
-import json, os, platform, pwd, subprocess, tempfile, time, unittest, urllib.parse
+import json, os, platform, pwd, subprocess, sys, tempfile, time, unittest, urllib.parse
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -926,6 +926,10 @@ class Sweep(Base):
         self.assertEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--json", listed).returncode, 0)
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", listed)
         self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("refusing", r.stderr); self.assertIn("applied 0 of 1", r.stdout); self.assertTrue(home.is_dir())
+
+    def test_help_does_not_need_the_docstring(self):  # uv puts its own lines before the program when it installs it
+        r = self.run_cmd(sys.executable, "-OO", BIN / "ownership-sweep", "--help")
+        self.assertIn("ownership-sweep register <project_dir>", r.stdout, r.stderr)
 
     def test_apply_requires_list(self):
         self.assertNotEqual(self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--apply").returncode, 0)

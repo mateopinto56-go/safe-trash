@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "safe-trash"
+version = "0.2.2"
+description = "Move files to the trash instead of deleting them, and log where each one came from"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.8"
+
+[project.urls]
+Repository = "https://github.com/mateopinto56-go/safe-trash"
+
+# ownership-sweep looks for safe-trash next to it, so both go to the same folder.
+[tool.setuptools]
+packages = []
+script-files = ["bin/safe-trash", "bin/ownership-sweep"]
