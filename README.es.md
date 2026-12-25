@@ -47,6 +47,12 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 `build/`, `old.log` y `./myproject` son marcadores de tus propias rutas. `sweep` solo propone entradas desechables registradas hace más de `--days` días: justo después de `register`, `--days 7` escribe una lista vacía (`[]`) en `proposals.json` y no imprime nada. Para probarlo con algo recién registrado, usa `--days 0` en las dos órdenes `sweep`.
 
+## Un caso real
+
+En enero de 2015 una persona contó que, tras mover su carpeta de Steam en Linux, [Steam borró todos los archivos que eran suyos](https://github.com/ValveSoftware/steam-for-linux/issues/3671), también los del disco externo con las copias. El programa ejecutaba `rm -rf "$STEAMROOT/"*`, y con esa variable vacía la terminal lee `/*`.
+
+Con `safe-trash "$STEAMROOT/"*` la terminal seguiría convirtiendo `/*` en todas las carpetas de la raíz. `safe-trash` se niega con la que contiene tu carpeta personal. Intentaría mover las demás, y lo que mueve queda en la papelera, con su ruta original en el registro. Es una red, no un sustituto de comprobar la variable: escribe también `"${STEAMROOT:?}/"*`, que se detiene si está vacía.
+
 ## Fallos con pérdida de datos en versiones anteriores
 
 Son ocho, y la `v0.2.0` todavía tiene los dos últimos. La `v0.1.1` tiene los seis últimos. La `v0.1.0` los tiene todos menos el del registro a medias: ahí se paraba con un error. Actualiza a la `v0.2.1` o posterior.

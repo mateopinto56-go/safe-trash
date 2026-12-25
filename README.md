@@ -47,6 +47,12 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 `build/`, `old.log` and `./myproject` are placeholders for your own paths. `sweep` only proposes disposable entries registered more than `--days` days ago: right after `register`, `--days 7` writes an empty list (`[]`) to `proposals.json` and prints nothing. To try it on something you just registered, use `--days 0` in both `sweep` commands.
 
+## A real case
+
+In January 2015 a user reported that, after they moved their Steam folder on Linux, [Steam deleted every file they owned](https://github.com/ValveSoftware/steam-for-linux/issues/3671), including the external drive with the backups. The script ran `rm -rf "$STEAMROOT/"*`, and with that variable empty the shell reads it as `/*`.
+
+With `safe-trash "$STEAMROOT/"*` the shell would still expand `/*` into every top-level folder. `safe-trash` refuses the one that holds your home folder. It would try to move the others, and what it moves stays in the trash, with its original path in the log. It is a safety net, not a replacement for checking the variable: write `"${STEAMROOT:?}/"*` as well, which stops when it is empty.
+
 ## Known data-loss bugs in earlier versions
 
 There are eight, and `v0.2.0` still has the last two. `v0.1.1` has the last six. `v0.1.0` has all of them except the one about a registration cut short: it stopped with an error there. Update to `v0.2.1` or later.
