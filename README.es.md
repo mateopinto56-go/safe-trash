@@ -6,6 +6,8 @@
 
 ![Una terminal: safe-trash mueve la carpeta build y el archivo old.log a la papelera, los dos aparecen allí, y se niega a mover la carpeta personal.](docs/demo.svg)
 
+No intercepta `rm`: solo se puede recuperar lo que pasa por `safe-trash`. Díselo a tu script o proceso: «usa `safe-trash <ruta>` en vez de `rm`».
+
 `safe-trash` solo acepta rutas, no opciones de `rm` como `-rf`. No hay un comando para restaurar: para recuperar algo, busca su ruta original en el registro y devuélvelo a su sitio.
 
 - `bin/safe-trash`: mueve archivos o carpetas a la papelera en vez de borrarlos. Nombres únicos, una línea de registro por elemento (registro por defecto: `~/safe-trash.log` en macOS, `~/.local/share/Trash/safe-trash.log` en Linux), un archivo `.trashinfo` en Linux (si no se puede escribir la línea del registro o ese archivo, el elemento se queda en su sitio), los enlaces simbólicos se mueven como enlaces y rechaza `/`, `.`, `..`, nombres vacíos, `$HOME` y cualquier carpeta que contenga `$HOME` (también con barras finales). La carpeta personal que el sistema tiene para tu usuario se protege igual, diga lo que diga `HOME`, y se usa si `HOME` está vacío o sin definir, como en algunas tareas programadas. Si tampoco la hay, no se mueve nada. Los nombres que empiezan por `-` se tratan con seguridad. Códigos de salida: `0` se movió todo, `1` algo no se movió, `2` no diste ninguna ruta.
@@ -29,7 +31,15 @@ chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
 
-Requiere bash y Python 3.8+ (solo biblioteca estándar). Configuración: `examples/config.example.env`.
+La última línea dura lo que esa terminal. Para que se quede, ejecuta esto en la copia (en bash, con `~/.bashrc`):
+
+```sh
+echo "export PATH=\"$PWD/bin:\$PATH\"" >> ~/.zshrc
+```
+
+Requiere bash y Python 3.8+ (solo biblioteca estándar).
+
+La configuración es opcional: `SAFE_TRASH_DIR` es la carpeta a la que va todo y `SAFE_TRASH_LOG`, el registro. `. examples/config.example.env` carga un ejemplo con las rutas de Linux; en macOS, sin él, todo va a `~/.Trash`.
 
 ## Ejemplo
 

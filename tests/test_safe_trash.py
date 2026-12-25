@@ -469,6 +469,19 @@ class Sweep(Base):
         self.assertNotEqual(r.returncode, 0); self.assertNotIn("Traceback", r.stderr)
         self.assertIn("applied 0 of 1", r.stdout); self.assertTrue(old.exists())
 
+    def test_a_project_that_is_not_a_folder_is_an_error(self):
+        file = self.tmp / "file"; file.write_text("x")
+        for args in (("sweep", self.tmp / "misspelt"), ("sweep", file), ("register", file, file / "x", "--owner", "w1", "--kind", "disposable")):
+            r = self.run_cmd(BIN / "ownership-sweep", *args)
+            self.assertEqual((r.returncode, r.stdout), (1, ""), r.stderr)
+            self.assertEqual(r.stderr, f"ownership-sweep: {args[1]} is not a folder\n")
+        self.assertEqual(sorted(self.tmp.iterdir()), [file])
+
+    def test_json_output_that_cannot_be_written_is_said(self):
+        out = self.tmp / "missing" / "list.json"
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--json", out)
+        self.assertEqual((r.returncode, r.stderr), (1, f"--json: cannot write {out}: No such file or directory\n"))
+
     def test_register_outside_project_refused(self):
         proj = self.tmp / "proj"; proj.mkdir()
         inside = proj / "a.txt"; inside.write_text("x")
