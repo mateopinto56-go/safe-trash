@@ -11,6 +11,11 @@ class Base(unittest.TestCase):
     def run_cmd(self, *args):
         return subprocess.run([str(a) for a in args], env=self.env, capture_output=True, text=True, errors="surrogateescape")
 
+    def fake_tool(self, name, body):
+        d = self.tmp / "fake"; d.mkdir(exist_ok=True)
+        (d / name).write_text("#!/bin/sh\n" + body + "\n"); (d / name).chmod(0o755)
+        return dict(self.env, PATH=f"{d}{os.pathsep}{os.environ['PATH']}")
+
 class SafeTrash(Base):
     def test_moves_file_and_logs(self):
         f = self.tmp / "a.txt"; f.write_text("x")
@@ -37,9 +42,7 @@ class SafeTrash(Base):
 
     def test_failed_move_is_corrected_in_the_log(self):
         f = self.tmp / "a.txt"; f.write_text("x")
-        fake = self.tmp / "fake"; fake.mkdir()
-        (fake / "mv").write_text("#!/bin/sh\nexit 1\n"); (fake / "mv").chmod(0o755)
-        self.env["PATH"] = f"{fake}{os.pathsep}{os.environ['PATH']}"
+        self.env = self.fake_tool("mv", "exit 1")
         self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 1)
         self.assertTrue(f.exists())
         lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
@@ -47,9 +50,7 @@ class SafeTrash(Base):
 
     def test_move_that_copied_before_failing_is_not_logged_as_not_moved(self):
         f = self.tmp / "a.txt"; f.write_text("x")
-        fake = self.tmp / "fake"; fake.mkdir()
-        (fake / "mv").write_text('#!/bin/sh\ncp -- "$3" "$4"\nexit 1\n'); (fake / "mv").chmod(0o755)
-        self.env["PATH"] = f"{fake}{os.pathsep}{os.environ['PATH']}"
+        self.env = self.fake_tool("mv", 'cp -- "$3" "$4"\nexit 1')
         self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 1)
         self.assertEqual(len(list((self.tmp / "trash" / "files").iterdir())), 1)
         lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
@@ -252,25 +253,16 @@ class Hostile(Base):
         self.assertTrue((work / "keep").exists())
 
 class Log(Base):
-    def test_newline_in_name_stays_one_log_line(self):
-        f = self.tmp / "a\nb"; f.write_text("x")
-        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
-        lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
-        self.assertEqual(len(lines), 1); self.assertIn("a\\nb", lines[0])
-
-    def test_carriage_return_in_name_stays_one_log_line(self):
-        f = self.tmp / "a\rb"; f.write_text("x")
-        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
-        lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
-        self.assertEqual(len(lines), 1); self.assertIn("a\\rb", lines[0])
-
-    def test_tab_in_name_stays_three_log_fields(self):
-        f = self.tmp / "a\tb"; f.write_text("x")
+    def test_control_character_in_a_name_stays_one_line_of_three_fields(self):
         self.env["SAFE_TRASH_DIR"] = str(self.tmp / "trash" / "c\td\ne\rf")  # the trash folder is written in the log too
-        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
-        lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
-        self.assertEqual(len(lines), 1); self.assertEqual(len(lines[0].split("\t")), 3)
-        self.assertIn("a\\tb", lines[0]); self.assertIn("/c\\td\\ne\\rf/", lines[0])
+        for char, written in (("\n", "a\\nb"), ("\r", "a\\rb"), ("\t", "a\\tb")):
+            with self.subTest(written):
+                self.env["SAFE_TRASH_LOG"] = str(self.tmp / f"{written[2]}.log")
+                f = self.tmp / f"a{char}b"; f.write_text("x")
+                self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+                lines = Path(self.env["SAFE_TRASH_LOG"]).read_text().splitlines()
+                self.assertEqual([len(l.split("\t")) for l in lines], [3])
+                self.assertIn(written, lines[0]); self.assertIn("/c\\td\\ne\\rf/", lines[0])
 
     def test_cdpath_does_not_change_resolution(self):
         work = self.tmp / "work"; work.mkdir(); (work / "sub").mkdir(); (work / "sub" / "f").write_text("x")
@@ -889,11 +881,6 @@ class Sweep(Base):
             self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse(f.exists())
             moved = os.listdir(os.fsencode(self.env["SAFE_TRASH_DIR"]))
             self.assertEqual(len(moved), 1); moved[0].decode("utf-8")
-
-    def fake_tool(self, name, body):
-        d = self.tmp / "fake"; d.mkdir(exist_ok=True)
-        (d / name).write_text("#!/bin/sh\n" + body + "\n"); (d / name).chmod(0o755)
-        return dict(self.env, PATH=f"{d}{os.pathsep}{os.environ['PATH']}")
 
     def test_long_name_without_iconv_keeps_a_unique_name(self):
         env = self.fake_tool("iconv", "exit 1")
