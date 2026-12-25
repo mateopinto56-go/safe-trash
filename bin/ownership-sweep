@@ -155,8 +155,11 @@ def register(a):
     if not resolve(a.path).startswith(os.path.realpath(a.project) + os.sep):
         print(f"ownership-sweep: refusing {a.path}: outside {a.project}, so it could never be swept", file=sys.stderr)
         sys.exit(2)
-    if os.path.lexists(a.project) and not os.path.isdir(a.project):
-        sys.exit(f"ownership-sweep: {a.project} is not a folder")
+    p = ledger(a.project)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as err:
+        sys.exit(f"ownership-sweep: cannot use {a.project} as a project: {err.strerror}")
     if not os.path.lexists(a.path):
         print(f"ownership-sweep: warning: {a.path} does not exist yet", file=sys.stderr)
     found = {}
@@ -167,8 +170,6 @@ def register(a):
             found = contents(resolve(a.path))
         except OSError as err:
             print(f"ownership-sweep: warning: {a.path} will be kept until you register it again: {err.strerror}", file=sys.stderr)
-    p = ledger(a.project)
-    p.parent.mkdir(parents=True, exist_ok=True)
     entry = {"ts": time.time(), "path": absolute(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or "", "contents": found}
     if unclear:  # "missing/../x" when x is there: nobody can tell what was meant, so sweep keeps it
         entry["unclear"] = True

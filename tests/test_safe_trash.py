@@ -471,10 +471,13 @@ class Sweep(Base):
 
     def test_a_project_that_is_not_a_folder_is_an_error(self):
         file = self.tmp / "file"; file.write_text("x")
-        for args in (("sweep", self.tmp / "misspelt"), ("sweep", file), ("register", file, file / "x", "--owner", "w1", "--kind", "disposable")):
-            r = self.run_cmd(BIN / "ownership-sweep", *args)
+        for project in (self.tmp / "misspelt", file):
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", project)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (1, "", f"ownership-sweep: {project} is not a folder\n"))
+        for project in (file, str(file) + "/", file / "sub"):
+            r = self.run_cmd(BIN / "ownership-sweep", "register", project, file / "sub" / "x", "--owner", "w1", "--kind", "disposable")
             self.assertEqual((r.returncode, r.stdout), (1, ""), r.stderr)
-            self.assertEqual(r.stderr, f"ownership-sweep: {args[1]} is not a folder\n")
+            self.assertRegex(r.stderr, r"^ownership-sweep: cannot use .* as a project: (Not a directory|File exists)\n$")
         self.assertEqual(sorted(self.tmp.iterdir()), [file])
 
     def test_json_output_that_cannot_be_written_is_said(self):

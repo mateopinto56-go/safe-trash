@@ -31,15 +31,11 @@ chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
 
-La última línea dura lo que esa terminal. Para que se quede, ejecuta esto en la copia (en bash, con `~/.bashrc`):
-
-```sh
-echo "export PATH=\"$PWD/bin:\$PATH\"" >> ~/.zshrc
-```
+La última línea dura lo que esa terminal.
 
 Requiere bash y Python 3.8+ (solo biblioteca estándar).
 
-La configuración es opcional: `SAFE_TRASH_DIR` es la carpeta a la que va todo y `SAFE_TRASH_LOG`, el registro. `. examples/config.example.env` carga un ejemplo con las rutas de Linux; en macOS, sin él, todo va a `~/.Trash`.
+La configuración es opcional: `SAFE_TRASH_DIR` es la carpeta a la que va todo y `SAFE_TRASH_LOG`, el registro. `examples/config.example.env` trae un ejemplo con las rutas de Linux.
 
 ## Ejemplo
 

@@ -7,7 +7,7 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 - `uv tool install git+https://github.com/mateopinto56-go/safe-trash` puts `safe-trash` and `ownership-sweep` on your PATH. Using them from a clone works as before.
 - The help of `ownership-sweep` no longer depends on the docstring, which uv replaces when it installs the program.
 - `ownership-sweep sweep` on a project that is not a folder, such as a misspelt path, is an error (exit code 1). It printed an empty list, as for a clean project.
-- `ownership-sweep` says in one line that it cannot write the `--json` file, or that the project is a file, where it printed a Python traceback.
+- `ownership-sweep` says in one line when it cannot write the `--json` file, or cannot use the project given to `register`.
 
 ## [v0.2.1](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.2.1) - 2026-12-23
 
