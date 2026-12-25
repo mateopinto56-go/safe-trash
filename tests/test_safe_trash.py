@@ -266,10 +266,11 @@ class Log(Base):
 
     def test_tab_in_name_stays_three_log_fields(self):
         f = self.tmp / "a\tb"; f.write_text("x")
+        self.env["SAFE_TRASH_DIR"] = str(self.tmp / "trash" / "c\td\ne\rf")  # the trash folder is written in the log too
         self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
-        line = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()[0]
-        self.assertEqual(len(line.split("\t")), 3)
-        self.assertIn("a\\tb", line)
+        lines = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()
+        self.assertEqual(len(lines), 1); self.assertEqual(len(lines[0].split("\t")), 3)
+        self.assertIn("a\\tb", lines[0]); self.assertIn("/c\\td\\ne\\rf/", lines[0])
 
     def test_cdpath_does_not_change_resolution(self):
         work = self.tmp / "work"; work.mkdir(); (work / "sub").mkdir(); (work / "sub" / "f").write_text("x")
