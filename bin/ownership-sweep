@@ -155,6 +155,11 @@ def register(a):
     if not resolve(a.path).startswith(os.path.realpath(a.project) + os.sep):
         print(f"ownership-sweep: refusing {a.path}: outside {a.project}, so it could never be swept", file=sys.stderr)
         sys.exit(2)
+    p = ledger(a.project)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as err:
+        sys.exit(f"ownership-sweep: cannot use {a.project} as a project: {err.strerror}")
     if not os.path.lexists(a.path):
         print(f"ownership-sweep: warning: {a.path} does not exist yet", file=sys.stderr)
     found = {}
@@ -165,8 +170,6 @@ def register(a):
             found = contents(resolve(a.path))
         except OSError as err:
             print(f"ownership-sweep: warning: {a.path} will be kept until you register it again: {err.strerror}", file=sys.stderr)
-    p = ledger(a.project)
-    p.parent.mkdir(parents=True, exist_ok=True)
     entry = {"ts": time.time(), "path": absolute(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or "", "contents": found}
     if unclear:  # "missing/../x" when x is there: nobody can tell what was meant, so sweep keeps it
         entry["unclear"] = True
@@ -203,6 +206,8 @@ def ledger_state(project):
 
 def sweep(a):
     root = os.path.realpath(a.project)
+    if not os.path.isdir(root):  # a typing mistake is not a clean project
+        sys.exit(f"ownership-sweep: {a.project} is not a folder")
     if not a.days >= 0:  # also rejects nan, which would make every entry look old
         print("ownership-sweep: --days must be 0 or more", file=sys.stderr)
         sys.exit(2)
@@ -341,7 +346,10 @@ def sweep(a):
         if taken or any(n.casefold().endswith("/.ledger/ownership.jsonl") for n in (absolute(target), os.path.realpath(target))):
             print(f"ownership-sweep: refusing --json {a.json}: it is the ledger of a project, or holds registrations like one. Give another name", file=sys.stderr)
             sys.exit(2)
-        Path(a.json).write_text(out)
+        try:
+            Path(a.json).write_text(out)
+        except OSError as err:
+            sys.exit(f"--json: cannot write {a.json}: {err.strerror}")
     else:
         print(out)
 

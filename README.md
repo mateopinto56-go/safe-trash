@@ -6,6 +6,8 @@ English | [Español](README.es.md)
 
 ![A terminal: safe-trash moves the folder build and the file old.log to the trash, both show up there, and it refuses to move the home folder.](docs/demo.svg)
 
+It does not intercept `rm`: only what goes through `safe-trash` can be recovered. Tell your script or worker so: "use `safe-trash <path>` instead of `rm`".
+
 `safe-trash` takes paths only, not `rm` options such as `-rf`. There is no restore command: to get something back, find its original path in the log and move it back.
 
 - `bin/safe-trash`: moves files or directories to the trash instead of deleting them. Unique names, a log line per item (default log: `~/safe-trash.log` on macOS, `~/.local/share/Trash/safe-trash.log` on Linux), a `.trashinfo` file on Linux (if the log line or that file cannot be written, the item stays where it is), symlinks moved as links, refuses `/`, `.`, `..`, empty names, `$HOME` and any folder that holds `$HOME` (also with trailing slashes). The home folder that the system has for your user is protected in the same way, whatever `HOME` says, and it is used when `HOME` is empty or not set, as in some scheduled jobs. If there is none either, nothing is moved. Names starting with `-` are handled safely. Exit codes: `0` everything was moved, `1` something was not, `2` no path given.
@@ -29,7 +31,11 @@ chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
 
-Requires bash and Python 3.8+ (standard library only). Configuration: see `examples/config.example.env`.
+The last line lasts as long as that terminal.
+
+Requires bash and Python 3.8+ (standard library only).
+
+Settings are optional: `SAFE_TRASH_DIR` is the folder where things go and `SAFE_TRASH_LOG` is the log. `examples/config.example.env` has an example with the paths of Linux.
 
 ## Example
 
@@ -46,6 +52,12 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 ```
 
 `build/`, `old.log` and `./myproject` are placeholders for your own paths. `sweep` only proposes disposable entries registered more than `--days` days ago: right after `register`, `--days 7` writes an empty list (`[]`) to `proposals.json` and prints nothing. To try it on something you just registered, use `--days 0` in both `sweep` commands.
+
+## A real case
+
+In January 2015 a user reported that, after they moved their Steam folder on Linux, [Steam deleted every file they owned](https://github.com/ValveSoftware/steam-for-linux/issues/3671), including the external drive with the backups. The script ran `rm -rf "$STEAMROOT/"*`, and with that variable empty the shell reads it as `/*`.
+
+With `safe-trash "$STEAMROOT/"*` the shell would still expand `/*` into every top-level folder. `safe-trash` refuses the one that holds your home folder. It would try to move the others, and what it moves stays in the trash, with its original path in the log. It is a safety net, not a replacement for checking the variable: write `"${STEAMROOT:?}/"*` as well, which stops when it is empty.
 
 ## Known data-loss bugs in earlier versions
 

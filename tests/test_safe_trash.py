@@ -469,6 +469,22 @@ class Sweep(Base):
         self.assertNotEqual(r.returncode, 0); self.assertNotIn("Traceback", r.stderr)
         self.assertIn("applied 0 of 1", r.stdout); self.assertTrue(old.exists())
 
+    def test_a_project_that_is_not_a_folder_is_an_error(self):
+        file = self.tmp / "file"; file.write_text("x")
+        for project in (self.tmp / "misspelt", file):
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", project)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (1, "", f"ownership-sweep: {project} is not a folder\n"))
+        for project in (file, str(file) + "/", file / "sub"):
+            r = self.run_cmd(BIN / "ownership-sweep", "register", project, file / "sub" / "x", "--owner", "w1", "--kind", "disposable")
+            self.assertEqual((r.returncode, r.stdout), (1, ""), r.stderr)
+            self.assertRegex(r.stderr, r"^ownership-sweep: cannot use .* as a project: (Not a directory|File exists)\n$")
+        self.assertEqual(sorted(self.tmp.iterdir()), [file])
+
+    def test_json_output_that_cannot_be_written_is_said(self):
+        out = self.tmp / "missing" / "list.json"
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--json", out)
+        self.assertEqual((r.returncode, r.stderr), (1, f"--json: cannot write {out}: No such file or directory\n"))
+
     def test_register_outside_project_refused(self):
         proj = self.tmp / "proj"; proj.mkdir()
         inside = proj / "a.txt"; inside.write_text("x")

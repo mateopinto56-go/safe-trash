@@ -6,6 +6,8 @@
 
 ![Una terminal: safe-trash mueve la carpeta build y el archivo old.log a la papelera, los dos aparecen allí, y se niega a mover la carpeta personal.](docs/demo.svg)
 
+No intercepta `rm`: solo se puede recuperar lo que pasa por `safe-trash`. Díselo a tu script o proceso: «usa `safe-trash <ruta>` en vez de `rm`».
+
 `safe-trash` solo acepta rutas, no opciones de `rm` como `-rf`. No hay un comando para restaurar: para recuperar algo, busca su ruta original en el registro y devuélvelo a su sitio.
 
 - `bin/safe-trash`: mueve archivos o carpetas a la papelera en vez de borrarlos. Nombres únicos, una línea de registro por elemento (registro por defecto: `~/safe-trash.log` en macOS, `~/.local/share/Trash/safe-trash.log` en Linux), un archivo `.trashinfo` en Linux (si no se puede escribir la línea del registro o ese archivo, el elemento se queda en su sitio), los enlaces simbólicos se mueven como enlaces y rechaza `/`, `.`, `..`, nombres vacíos, `$HOME` y cualquier carpeta que contenga `$HOME` (también con barras finales). La carpeta personal que el sistema tiene para tu usuario se protege igual, diga lo que diga `HOME`, y se usa si `HOME` está vacío o sin definir, como en algunas tareas programadas. Si tampoco la hay, no se mueve nada. Los nombres que empiezan por `-` se tratan con seguridad. Códigos de salida: `0` se movió todo, `1` algo no se movió, `2` no diste ninguna ruta.
@@ -29,7 +31,11 @@ chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 ```
 
-Requiere bash y Python 3.8+ (solo biblioteca estándar). Configuración: `examples/config.example.env`.
+La última línea dura lo que esa terminal.
+
+Requiere bash y Python 3.8+ (solo biblioteca estándar).
+
+La configuración es opcional: `SAFE_TRASH_DIR` es la carpeta a la que va todo y `SAFE_TRASH_LOG`, el registro. `examples/config.example.env` trae un ejemplo con las rutas de Linux.
 
 ## Ejemplo
 
@@ -46,6 +52,12 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 ```
 
 `build/`, `old.log` y `./myproject` son marcadores de tus propias rutas. `sweep` solo propone entradas desechables registradas hace más de `--days` días: justo después de `register`, `--days 7` escribe una lista vacía (`[]`) en `proposals.json` y no imprime nada. Para probarlo con algo recién registrado, usa `--days 0` en las dos órdenes `sweep`.
+
+## Un caso real
+
+En enero de 2015 una persona contó que, tras mover su carpeta de Steam en Linux, [Steam borró todos los archivos que eran suyos](https://github.com/ValveSoftware/steam-for-linux/issues/3671), también los del disco externo con las copias. El programa ejecutaba `rm -rf "$STEAMROOT/"*`, y con esa variable vacía la terminal lee `/*`.
+
+Con `safe-trash "$STEAMROOT/"*` la terminal seguiría convirtiendo `/*` en todas las carpetas de la raíz. `safe-trash` se niega con la que contiene tu carpeta personal. Intentaría mover las demás, y lo que mueve queda en la papelera, con su ruta original en el registro. Es una red, no un sustituto de comprobar la variable: escribe también `"${STEAMROOT:?}/"*`, que se detiene si está vacía.
 
 ## Fallos con pérdida de datos en versiones anteriores
 
