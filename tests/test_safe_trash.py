@@ -473,6 +473,18 @@ class Sweep(Base):
             self.assertRegex(r.stderr, r"^ownership-sweep: cannot use .* as a project: (Not a directory|File exists)\n$")
         self.assertEqual(sorted(self.tmp.iterdir()), [file])
 
+    def test_a_ledger_that_cannot_be_used_is_an_error(self):
+        one, two, three, four = (self.tmp / n for n in ("one", "two", "three", "four"))
+        one.mkdir(); (one / ".ledger").write_text("x"); (two / ".ledger" / "ownership.jsonl").mkdir(parents=True)
+        three.mkdir(); (three / ".ledger").symlink_to("gone"); (four / ".ledger").mkdir(parents=True)
+        (four / ".ledger" / "ownership.jsonl").write_bytes(b"\xff\xfe{\n")
+        for proj, why in ((one, "Not a directory"), (two, "Is a directory"), (three, "No such file or directory"), (four, "it is not text")):
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (1, "", f"ownership-sweep: cannot read {proj}/.ledger/ownership.jsonl: {why}\n"))
+        r = self.run_cmd(BIN / "ownership-sweep", "register", two, two / "a", "--owner", "w1", "--kind", "deliverable")
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn(f"ownership-sweep: cannot write {two}/.ledger/ownership.jsonl: Is a directory\n", r.stderr); self.assertNotIn("Traceback", r.stderr)
+
     def test_json_output_that_cannot_be_written_is_said(self):
         out = self.tmp / "missing" / "list.json"
         r = self.run_cmd(BIN / "ownership-sweep", "sweep", self.tmp, "--json", out)
