@@ -482,10 +482,12 @@ class Sweep(Base):
             r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj)
             self.assertEqual((r.returncode, r.stdout, r.stderr), (1, "", f"ownership-sweep: cannot read {proj}/.ledger/ownership.jsonl: {why}\n"))
         five = self.tmp / "five"; (five / ".ledger").mkdir(parents=True); ledger = five / ".ledger" / "ownership.jsonl"
-        for target, code, out in (("gone/ownership.jsonl", 1, ""), ("not-yet.jsonl", 0, "[]\n")):  # register can create only the second
+        for target, code, out in (("gone/ownership.jsonl", 1, ""), ("gone/../not-yet.jsonl", 1, ""), ("not-yet.jsonl", 0, "[]\n")):  # register can create only the last
             ledger.unlink(missing_ok=True); ledger.symlink_to(target)
             r = self.run_cmd(BIN / "ownership-sweep", "sweep", five)
             self.assertEqual((r.returncode, r.stdout), (code, out), target)
+        six = self.tmp / "six"; (six / "real").mkdir(parents=True); (six / ".ledger").symlink_to("gone/../real")
+        r = self.run_cmd(BIN / "ownership-sweep", "sweep", six); self.assertEqual((r.returncode, r.stdout), (1, ""))
         r = self.run_cmd(BIN / "ownership-sweep", "register", two, two / "a", "--owner", "w1", "--kind", "deliverable")
         self.assertEqual((r.returncode, r.stdout), (1, ""))
         self.assertIn(f"ownership-sweep: cannot write {two}/.ledger/ownership.jsonl: Is a directory\n", r.stderr); self.assertNotIn("Traceback", r.stderr)
