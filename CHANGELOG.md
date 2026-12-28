@@ -2,6 +2,10 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- `ownership-sweep sweep` is an error (exit code 1) if `.ledger/ownership.jsonl` is a link into a folder that does not exist. It printed an empty list, as if nothing had been registered.
+
 ## [v0.2.2](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.2.2) - 2026-12-28
 
 One command installs both programs, and `ownership-sweep` has clearer errors. **`ownership-sweep sweep` on a path that is not a folder, or in a project where it cannot open `.ledger`, is now an error instead of an empty list.**

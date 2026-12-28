@@ -59,8 +59,12 @@ def read_entries(project):
     except UnicodeDecodeError:
         sys.exit(f"ownership-sweep: cannot read {f}: it is not text")
     except OSError as err:
-        if isinstance(err, FileNotFoundError) and (f.parent.exists() or not f.parent.is_symlink()):
-            return []  # nothing registered yet
+        if isinstance(err, FileNotFoundError):
+            target = f  # where register would write: resolve() would skip a missing folder in gone/../x
+            while target.is_symlink():
+                target = target.parent / os.readlink(target)
+            if target.parent.exists() or not (f.is_symlink() or f.parent.is_symlink()):
+                return []  # nothing registered yet
         sys.exit(f"ownership-sweep: cannot read {f}: {err.strerror}")
     entries = []
     for n, line in records(text):
