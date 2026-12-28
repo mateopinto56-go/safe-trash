@@ -59,7 +59,7 @@ def read_entries(project):
     except UnicodeDecodeError:
         sys.exit(f"ownership-sweep: cannot read {f}: it is not text")
     except OSError as err:
-        if isinstance(err, FileNotFoundError) and (f.parent.exists() or not f.parent.is_symlink()):
+        if isinstance(err, FileNotFoundError) and (f.resolve().parent.exists() or not (f.is_symlink() or f.parent.is_symlink())):
             return []  # nothing registered yet
         sys.exit(f"ownership-sweep: cannot read {f}: {err.strerror}")
     entries = []

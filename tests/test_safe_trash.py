@@ -481,6 +481,11 @@ class Sweep(Base):
         for proj, why in ((one, "Not a directory"), (two, "Is a directory"), (three, "No such file or directory"), (four, "it is not text")):
             r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj)
             self.assertEqual((r.returncode, r.stdout, r.stderr), (1, "", f"ownership-sweep: cannot read {proj}/.ledger/ownership.jsonl: {why}\n"))
+        five = self.tmp / "five"; (five / ".ledger").mkdir(parents=True); ledger = five / ".ledger" / "ownership.jsonl"
+        for target, code, out in (("gone/ownership.jsonl", 1, ""), ("not-yet.jsonl", 0, "[]\n")):  # register can create only the second
+            ledger.unlink(missing_ok=True); ledger.symlink_to(target)
+            r = self.run_cmd(BIN / "ownership-sweep", "sweep", five)
+            self.assertEqual((r.returncode, r.stdout), (code, out), target)
         r = self.run_cmd(BIN / "ownership-sweep", "register", two, two / "a", "--owner", "w1", "--kind", "deliverable")
         self.assertEqual((r.returncode, r.stdout), (1, ""))
         self.assertIn(f"ownership-sweep: cannot write {two}/.ledger/ownership.jsonl: Is a directory\n", r.stderr); self.assertNotIn("Traceback", r.stderr)
