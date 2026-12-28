@@ -50,7 +50,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json</c
 
   <h2>Data-loss bugs in earlier versions</h2>
   <p>All eight are fixed in <code>v0.2.1</code>. <code>v0.2.0</code> still has the last two, and <code>v0.1.1</code> has the last six. <code>v0.1.0</code> has all of them except the one about a registration cut short: it stopped with an error there. A copy cloned before 22 December 2026 can have all eight. To update, run this inside your <code>safe-trash</code> folder:</p>
-  <pre><code>git fetch --tags &amp;&amp; git checkout v0.2.1</code></pre>
+  <pre><code>git fetch --tags &amp;&amp; git checkout v0.2.2</code></pre>
   <ul>
     <li><strong><code>safe-trash</code> could lose the original path.</strong> If the log could not be written (full disk, no permission), the item was still moved and reported as trashed. The file is in the trash; only the record of where it came from is missing. On Linux, also look in the <code>.trashinfo</code> file.</li>
     <li><strong><code>ownership-sweep</code> could propose an old folder that held something recent or a deliverable.</strong> Applying that list moved the whole folder to the trash. Discard lists made with an earlier version and run <code>sweep</code> again. If you already applied one, look inside the trashed folders before you empty the trash.</li>

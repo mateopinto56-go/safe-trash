@@ -54,10 +54,16 @@ def holds_registrations(path):
 
 def read_entries(project):
     f = ledger(project)
-    if not f.exists():
-        return []
+    try:
+        text = f.read_text()
+    except UnicodeDecodeError:
+        sys.exit(f"ownership-sweep: cannot read {f}: it is not text")
+    except OSError as err:
+        if isinstance(err, FileNotFoundError) and (f.parent.exists() or not f.parent.is_symlink()):
+            return []  # nothing registered yet
+        sys.exit(f"ownership-sweep: cannot read {f}: {err.strerror}")
     entries = []
-    for n, line in records(f.read_text()):
+    for n, line in records(text):
         if not line.strip():
             continue
         try:
@@ -173,8 +179,11 @@ def register(a):
     entry = {"ts": time.time(), "path": absolute(a.path), "owner": a.owner, "kind": a.kind, "note": a.note or "", "contents": found}
     if unclear:  # "missing/../x" when x is there: nobody can tell what was meant, so sweep keeps it
         entry["unclear"] = True
-    with p.open("a") as fh:
-        fh.write(json.dumps(entry) + "\n")
+    try:
+        with p.open("a") as fh:
+            fh.write(json.dumps(entry) + "\n")
+    except OSError as err:
+        sys.exit(f"ownership-sweep: cannot write {p}: {err.strerror}")
     print("registered", entry["path"])
 
 def read_only_list(name):
