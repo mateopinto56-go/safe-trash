@@ -2,12 +2,14 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## v0.2.2 - not released yet
+## [v0.2.2](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.2.2) - 2026-12-28
+
+One command installs both programs, and `ownership-sweep` has clearer errors. **`ownership-sweep sweep` on a path that is not a folder, or in a project where it cannot open `.ledger`, is now an error instead of an empty list.**
 
 - `uv tool install git+https://github.com/mateopinto56-go/safe-trash` puts `safe-trash` and `ownership-sweep` on your PATH. Using them from a clone works as before.
-- The help of `ownership-sweep` no longer depends on the docstring, which uv replaces when it installs the program.
-- `ownership-sweep sweep` on a project that is not a folder, such as a misspelt path, is an error (exit code 1). It printed an empty list, as for a clean project.
-- `ownership-sweep` says in one line when it cannot write the `--json` file, or cannot use the project given to `register`.
+- The help of `ownership-sweep` no longer depends on the docstring, which is lost when uv installs the program in a folder with a long path or with spaces.
+- `ownership-sweep sweep` on a project that is not a folder, such as a misspelt path, is an error (exit code 1). It printed an empty list, as for a clean project. The same happened if `.ledger` in the project was a file or a broken link and, with Python 3.14 or later, if there was no permission to open it: those are errors now too.
+- `ownership-sweep` says in one line when it cannot read or write the ledger, or the ledger is not text, when it cannot write the `--json` file, and when it cannot use the project given to `register`.
 
 ## [v0.2.1](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.2.1) - 2026-12-23
 
