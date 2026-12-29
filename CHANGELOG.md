@@ -4,7 +4,9 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 
 ## [v0.2.3](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.2.3) - 2026-12-30
 
-- `safe-trash --restore <path>` moves back the last item trashed from that path that is still in the trash. It reads the place from the log, never replaces a file, and removes the `.trashinfo` of the item. To move a file called `--restore` to the trash, put `--` before it.
+- `safe-trash --restore <path>` moves back the last item trashed from that path that is still in the trash. It reads the place from the log, never replaces a file, and removes the `.trashinfo` of the item. It says no, and where to look, if only a part of the item may have reached the trash, or if the path has a line break, a tab or `\n`, `\t` or `\r` in it, because the log writes those the same way. To move a file called `--restore` to the trash, put `--` before it.
+- The log has the full path of the trash when `SAFE_TRASH_DIR` is a relative path. It had the relative one, which says nothing from another folder.
+- A log line cut by a full disk no longer swallows the next one.
 - `safe-trash` protects the home folder of your user again when `HOME` has another value and bash is the 5.3.20 that Homebrew installs on macOS 15. That bash answered the wrong folder, so `HOME=/somewhere safe-trash /Users/me` tried to move your home folder to the trash. With an empty `HOME`, it stopped with an error instead of using your home folder. If the home folder of your user cannot be found out, nothing is moved now. The bash that comes with macOS is not affected. Neither is the 5.3.20 that Homebrew installs on macOS 27, nor the one of Alpine Linux.
 - `ownership-sweep sweep` is an error (exit code 1) if `.ledger/ownership.jsonl` is a link into a folder that does not exist. It printed an empty list, as if nothing had been registered.
 

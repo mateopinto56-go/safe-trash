@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # safe-trash PATH...  Move files or directories to the trash and log where each one came from. Never uses rm.
 # safe-trash --restore PATH...  Move back what was trashed from PATH: the last item of that path that is still in the trash. Never replaces a file.
+#   It says no, and where to look, if only a part of the item may have reached the trash, or if the path has a line break, a tab or \n, \t or \r in it: the log writes those the same way.
 # It takes no rm options (-rf is read as a file name). A file called --restore needs "--" before it.
 #   SAFE_TRASH_DIR  destination (default: ~/.Trash on macOS, ~/.local/share/Trash/files elsewhere)
 #   SAFE_TRASH_LOG  log file (default: <parent of SAFE_TRASH_DIR>/safe-trash.log;
@@ -28,6 +29,7 @@ fi
 if [ -n "${SAFE_TRASH_DIR:-}" ]; then DEST="$SAFE_TRASH_DIR"
 elif [ "$(uname)" = "Darwin" ]; then DEST="$HOME/.Trash"
 else DEST="$HOME/.local/share/Trash/files"; fi
+case "$DEST" in /*) ;; *) DEST=$PWD/$DEST ;; esac  # the log has to make sense from any folder
 LOG="${SAFE_TRASH_LOG:-$(dirname -- "$DEST")/safe-trash.log}"
 [ "${1:-}" = "--" ] && shift
 [ $# -eq 0 ] && { echo "$usage" >&2; exit 2; }
@@ -51,22 +53,31 @@ holds_home() {  # is "$1" a home folder, or a folder above it? Also above a syml
   done
   return 1
 }
-record() { printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG"; }
+record() {  # on a line of its own, also after one cut by a full disk
+  [ ! -s "$LOG" ] || [ -z "$(tail -c 1 -- "$LOG")" ] || echo >> "$LOG"
+  printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG"
+}
 write_info() { mkdir -p -- "$(dirname -- "$info")" && printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' "$enc" "$(date +%Y-%m-%dT%H:%M:%S)" > "$info"; }
 put_back() {  # move "$abs" back from the trash: the log says where it is
-  local from to to_="" item="" x
+  local from to item="" last="" partly="" x
   if [ -e "$abs" ] || [ -L "$abs" ]; then echo "safe-trash: $abs exists, not restoring over it" >&2; return 1; fi
-  [ -e "$LOG" ] && while IFS=$'\t' read -r _ from to; do
+  case "$la" in *\\[ntr]*) echo "safe-trash: the log writes $la for more than one path, not guessing which: look for it in $LOG" >&2; return 1 ;; esac
+  while IFS=$'\t' read -r _ from to || [ -n "$to" ]; do
     [ "$from" = "$la" ] || continue
-    case "$to" in "not moved: "*|"partly moved, check both: "*|"restored: "*) continue ;; esac
-    x=${to//\\n/$'\n'}; x=${x//\\t/$'\t'}; x=${x//\\r/$'\r'}
-    for x in "$to" "$x"; do if [ -e "$x" ] || [ -L "$x" ]; then item=$x to_=$to; break; fi; done
-  done < "$LOG"
-  [ -n "$item" ] || { echo "safe-trash: nothing from $abs is in the trash, according to $LOG" >&2; return 1; }
-  mv -n -- "$item" "$abs" && { [ -e "$abs" ] || [ -L "$abs" ]; } \
-    || { echo "safe-trash: could not restore $abs, check $item" >&2; return 1; }
+    case "$to" in
+      "not moved: "*|"restored: "*) continue ;;
+      "partly moved, check both: "*) [ "$item" != "${to#*: }" ] || partly=1; continue ;;
+    esac
+    last=$to; if [ -e "$to" ] || [ -L "$to" ]; then item=$to partly=""; fi
+  done < "$LOG" || return 1
+  [ -n "$last" ] || { echo "safe-trash: $LOG has nothing from $abs" >&2; return 1; }
+  [ -n "$item" ] || { echo "safe-trash: $abs is no longer in the trash: it was $last" >&2; return 1; }
+  [ -z "$partly" ] || { echo "safe-trash: maybe only a part of $abs reached the trash, not restoring it: check $item" >&2; return 1; }
+  # mv -n can exit 0 without moving (macOS), so look at what is left
+  mv -n -- "$item" "$abs" && [ ! -e "$item" ] && [ ! -L "$item" ] \
+    || { echo "safe-trash: could not move $item to $abs, check both" >&2; return 1; }
   x="$(dirname -- "$(dirname -- "$item")")/info/${item##*/}.trashinfo"; [ ! -f "$x" ] || unlink "$x"
-  record "$la" "restored: $to_" || echo "safe-trash: restored, but cannot write $LOG" >&2
+  record "$la" "restored: $item" || echo "safe-trash: restored, but cannot write $LOG" >&2
   echo "restored: $abs"
 }
 fails=0; n=0
