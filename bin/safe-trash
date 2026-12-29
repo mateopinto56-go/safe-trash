@@ -15,7 +15,7 @@ usage="usage: safe-trash [--] <path>..."
 case "${1:-}" in -h|--help)
   echo "$usage"; awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
 esac
-ACCOUNT=$(unset HOME BASH_ENV; "$BASH" -c 'echo ~')  # not just ~ here: after "unset HOME", bash 5.3.20 still answers the HOME it started with
+ACCOUNT=$(unset HOME BASH_ENV; "$BASH" -c 'echo ~')  # not just ~ here: after "unset HOME", the bash 5.3.20 of Homebrew still answers the HOME it started with
 if [ -z "${HOME:-}" ]; then
   if [ ! -d "$ACCOUNT" ] || [ "$ACCOUNT" -ef / ]; then
     echo "safe-trash: HOME is not set and the system has no home folder for this user: set HOME. Nothing was moved" >&2; exit 1
