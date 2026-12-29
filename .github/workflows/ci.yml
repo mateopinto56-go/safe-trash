@@ -28,5 +28,17 @@ jobs:
         with:
           python-version: "3.12"
       - run: bash tests/run.sh
-      # macOS comes with bash 3.2, and Homebrew has the newest one: "env bash" finds first the one that is installed
-      - run: brew install bash && PATH="$(brew --prefix)/bin:$PATH" bash tests/run.sh
+
+  # The bash that Homebrew has for macOS 15 answers the wrong home folder after "unset HOME" (see the changelog)
+  homebrew-bash:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: brew install bash
+      # "env bash" in bin/safe-trash finds first the one of Homebrew
+      - run: |
+          PATH="$(brew --prefix)/bin:$PATH"
+          [ "$(command -v bash)" = "$(brew --prefix)/bin/bash" ] && bash --version && bash tests/run.sh
