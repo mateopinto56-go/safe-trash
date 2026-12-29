@@ -62,19 +62,22 @@ put_back() {  # move "$abs" back from the trash: the log says where it is
   local from to item="" last="" partly="" x
   if [ -e "$abs" ] || [ -L "$abs" ]; then echo "safe-trash: $abs exists, not restoring over it" >&2; return 1; fi
   case "$la" in *\\[ntr]*) echo "safe-trash: the log writes $la for more than one path, not guessing which: look for it in $LOG" >&2; return 1 ;; esac
+  [ -r "$LOG" ] || { echo "safe-trash: cannot read $LOG" >&2; return 1; }
   while IFS=$'\t' read -r _ from to || [ -n "$to" ]; do
     [ "$from" = "$la" ] || continue
     case "$to" in
       "not moved: "*|"restored: "*) continue ;;
       "partly moved, check both: "*) [ "$item" != "${to#*: }" ] || partly=1; continue ;;
     esac
+    case "${to##*/}" in [0-9]*-[0-9]*-[0-9]*-[0-9]*-*) ;; *) continue ;; esac  # a line cut short can name the trash itself
     last=$to; if [ -e "$to" ] || [ -L "$to" ]; then item=$to partly=""; fi
-  done < "$LOG" || return 1
+  done < "$LOG"
   [ -n "$last" ] || { echo "safe-trash: $LOG has nothing from $abs" >&2; return 1; }
-  [ -n "$item" ] || { echo "safe-trash: $abs is no longer in the trash: it was $last" >&2; return 1; }
+  [ -n "$item" ] || { echo "safe-trash: $abs is not where the log put it, $last" >&2; return 1; }
   [ -z "$partly" ] || { echo "safe-trash: maybe only a part of $abs reached the trash, not restoring it: check $item" >&2; return 1; }
-  # mv -n can exit 0 without moving (macOS), so look at what is left
-  mv -n -- "$item" "$abs" && [ ! -e "$item" ] && [ ! -L "$item" ] \
+  # if something takes the path right now, mv -n exits 0 without moving (macOS), or moves the item INTO a new folder
+  x="$abs/${item##*/}"
+  mv -n -- "$item" "$abs" && [ ! -e "$item" ] && [ ! -L "$item" ] && [ ! -e "$x" ] && [ ! -L "$x" ] \
     || { echo "safe-trash: could not move $item to $abs, check both" >&2; return 1; }
   x="$(dirname -- "$(dirname -- "$item")")/info/${item##*/}.trashinfo"; [ ! -f "$x" ] || unlink "$x"
   record "$la" "restored: $item" || echo "safe-trash: restored, but cannot write $LOG" >&2
@@ -129,6 +132,8 @@ for p in "$@"; do
       echo "safe-trash: cannot write $info, not moving $abs" >&2; fails=$((fails+1)); continue
     fi
   fi
+  # Ctrl-C in the middle of a copy to another disk leaves a part in the trash: say so in the log
+  trap '[ ! -e "$DEST/$name" ] || [ ! -e "$abs" ] || record "$la" "partly moved, check both: $ln_"; exit 130' INT TERM HUP
   if mv -n -- "$abs" "$DEST/$name"; then
     # the log itself, or the folder it lives in, may be what was just moved: start a new one
     [ -e "$LOG" ] || { mkdir -p -- "$(dirname -- "$LOG")" && record "$la" "$ln_"; }
@@ -140,5 +145,6 @@ for p in "$@"; do
     else record "$la" "not moved: $ln_"; [ -z "$info" ] || unlink "$info"; fi
     echo "safe-trash: could not move $abs" >&2; fails=$((fails+1))
   fi
+  trap - INT TERM HUP
 done
 [ $fails -eq 0 ] || { echo "safe-trash: $fails not $did" >&2; exit 1; }
