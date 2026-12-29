@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "safe-trash"
-version = "0.2.2"
+version = "0.2.3"
 description = "Move files to the trash instead of deleting them, and log where each one came from"
 readme = "README.md"
 license = {text = "MIT"}
