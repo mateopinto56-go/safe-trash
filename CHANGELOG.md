@@ -2,7 +2,7 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## [v0.2.3](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.2.3) - 2026-12-30
 
 - `safe-trash` protects the home folder of your user again when `HOME` has another value and bash is the 5.3.20 that Homebrew installs on macOS 15. That bash answered the wrong folder, so `HOME=/somewhere safe-trash /Users/me` tried to move your home folder to the trash. With an empty `HOME`, it stopped with an error instead of using your home folder. If the home folder of your user cannot be found out, nothing is moved now. The bash that comes with macOS is not affected. Neither is the 5.3.20 that Homebrew installs on macOS 27, nor the one of Alpine Linux.
 - `ownership-sweep sweep` is an error (exit code 1) if `.ledger/ownership.jsonl` is a link into a folder that does not exist. It printed an empty list, as if nothing had been registered.
