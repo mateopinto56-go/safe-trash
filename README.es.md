@@ -86,7 +86,7 @@ Son nueve. La `v0.2.1` y la `v0.2.2` todavía tienen el último, la `v0.2.0` los
 
 - **`ownership-sweep sweep --json` podía sustituir el `.ledger`.** Si el archivo que recibía `--json` era un `.ledger/ownership.jsonl`, o un enlace a él, la lista se escribía encima y la salida era 0. Se perdían todos sus registros, también los que protegían entregables. Ahora `--json` rechaza cualquier archivo que tenga registros, se llame como se llame, con salida 2, y no escribe nada. Si te pasó, registra todo otra vez, también los entregables.
 
-- **`safe-trash` podía llevarse tu carpeta personal si `HOME` tenía otro valor.** La `v0.1.0` y la `v0.1.1` solo miraban `HOME`. Las siguientes protegen también la carpeta personal que el sistema tiene para tu usuario, pero no con el bash 5.3.20 que Homebrew instala en macOS 15. La `v0.3.0` lo hace también con ese. Solo se podía mover si tenías permiso para escribir en la carpeta que la contiene, como lo tiene root.
+- **`safe-trash` podía llevarse tu carpeta personal si `HOME` tenía otro valor.** La `v0.1.0` y la `v0.1.1` solo miraban `HOME`. Las siguientes protegen también la carpeta personal que el sistema tiene para tu usuario, pero no con el bash 5.3.20 que Homebrew instala en macOS 15. La `v0.3.0` lo hace también con ese. En el mismo disco, solo se podía mover si tenías permiso para escribir en la carpeta que la contiene, como lo tiene root. Con la papelera en otro disco, su contenido podía irse sin ese permiso: mira en la papelera.
 
 ## Límites conocidos
 
