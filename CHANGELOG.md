@@ -2,7 +2,9 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## [v0.2.3](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.2.3) - 2026-12-30
+## [v0.3.0](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.3.0) - 2026-12-31
+
+`safe-trash --restore` moves an item back from the trash. **It also fixes a data-loss bug on macOS 15 with the bash of Homebrew: `safe-trash` could take your home folder if `HOME` had another value.** One thing changes for scripts: to move a file called `--restore` to the trash, put `--` before it.
 
 - `safe-trash --restore <path>` moves back the last item trashed from that path that is still in the trash. It reads the place from the log, never replaces a file, and removes the `.trashinfo` of the item. It says no, and where to look, if only a part of the item may have reached the trash, or if the path has a line break, a tab or `\n`, `\t` or `\r` in it, because the log writes those the same way. To move a file called `--restore` to the trash, put `--` before it.
 - The log has the full path of the trash when `SAFE_TRASH_DIR` is a relative path. It had the relative one, which says nothing from another folder.

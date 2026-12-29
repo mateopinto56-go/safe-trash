@@ -61,7 +61,7 @@ Con `safe-trash "$STEAMROOT/"*` la terminal seguiría convirtiendo `/*` en todas
 
 ## Fallos con pérdida de datos en versiones anteriores
 
-Son ocho, y la `v0.2.0` todavía tiene los dos últimos. La `v0.1.1` tiene los seis últimos. La `v0.1.0` los tiene todos menos el del registro a medias: ahí se paraba con un error. Actualiza a la `v0.2.1` o posterior.
+Son nueve. La `v0.2.1` y la `v0.2.2` todavía tienen el último, la `v0.2.0` los tres últimos y la `v0.1.1` los siete últimos. La `v0.1.0` los tiene todos menos el del registro a medias: ahí se paraba con un error. Actualiza a la `v0.3.0` o posterior.
 
 - **`safe-trash` podía perder la ruta de origen.** Si no se podía escribir el registro (disco lleno, sin permiso), el elemento iba igual a la papelera y se daba por bueno. El archivo está en la papelera; solo falta saber de dónde venía. En Linux, mira también el archivo `.trashinfo`. Para listar lo que no tiene origen anotado, pon tus rutas en las dos variables (en Linux: `$HOME/.local/share/Trash/files` y `$HOME/.local/share/Trash/safe-trash.log`):
 
@@ -85,6 +85,8 @@ Son ocho, y la `v0.2.0` todavía tiene los dos últimos. La `v0.1.1` tiene los s
 - **`ownership-sweep` podía saltarse un registro que iba detrás de otro a medias.** Si el ordenador se paraba o el disco se llenaba mientras `register` escribía, el registro siguiente quedaba en la misma línea y se saltaban los dos, con un aviso. Si el que se perdía marcaba un entregable, la carpeta vieja que lo contiene podía salir propuesta, y al aplicar esa lista iba a la papelera. Ahora se lee. Si viste `skipping ledger line`, mira dentro de las carpetas de las listas que aplicaste.
 
 - **`ownership-sweep sweep --json` podía sustituir el `.ledger`.** Si el archivo que recibía `--json` era un `.ledger/ownership.jsonl`, o un enlace a él, la lista se escribía encima y la salida era 0. Se perdían todos sus registros, también los que protegían entregables. Ahora `--json` rechaza cualquier archivo que tenga registros, se llame como se llame, con salida 2, y no escribe nada. Si te pasó, registra todo otra vez, también los entregables.
+
+- **`safe-trash` podía llevarse tu carpeta personal si `HOME` tenía otro valor.** La `v0.1.0` y la `v0.1.1` solo miraban `HOME`. Las siguientes protegen también la carpeta personal que el sistema tiene para tu usuario, pero no con el bash 5.3.20 que Homebrew instala en macOS 15. La `v0.3.0` lo hace también con ese. Solo se podía mover si tenías permiso para escribir en la carpeta que la contiene, como lo tiene root.
 
 ## Límites conocidos
 
