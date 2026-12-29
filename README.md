@@ -61,7 +61,7 @@ With `safe-trash "$STEAMROOT/"*` the shell would still expand `/*` into every to
 
 ## Known data-loss bugs in earlier versions
 
-There are nine. `v0.2.1` and `v0.2.2` still have the last one, `v0.2.0` the last three and `v0.1.1` the last seven. `v0.1.0` has all of them except the one about a registration cut short: it stopped with an error there. Update to `v0.3.0` or later.
+There are nine. `v0.2.1` and `v0.2.2` still have the last one, `v0.2.0` the last three and `v0.1.1` the last seven. `v0.1.0` has all of them except the one about a registration cut short: it stopped with an error there. Update to `v0.2.3` or later.
 
 - **`safe-trash` could lose the original path.** If the log could not be written (full disk, no permission), the item was still moved to the trash and reported as trashed. The file is in the trash; only its origin is missing. On Linux, also look in the `.trashinfo` file. To list the items without a recorded origin, set both variables to your own paths (on Linux: `$HOME/.local/share/Trash/files` and `$HOME/.local/share/Trash/safe-trash.log`):
 
@@ -86,7 +86,7 @@ There are nine. `v0.2.1` and `v0.2.2` still have the last one, `v0.2.0` the last
 
 - **`ownership-sweep sweep --json` could replace the ledger.** If the file given to `--json` was a `.ledger/ownership.jsonl`, or a link to it, the list was written over it with exit code 0. Every registration in it was lost, also those that protected deliverables. Now `--json` refuses any file that holds registrations, whatever its name, with exit code 2, and writes nothing. If it happened to you, register everything again, the deliverables too.
 
-- **`safe-trash` could take your home folder if `HOME` had another value.** `v0.1.0` and `v0.1.1` only looked at `HOME`. Later versions also protect the home folder that the system has for your user, but not with the bash 5.3.20 that Homebrew installs on macOS 15. `v0.3.0` does it with that one too. On the same disk, it could only be moved if you were allowed to write in the folder that holds it, as root is. With the trash on another disk, its contents could be moved without that permission: look in the trash.
+- **`safe-trash` could take your home folder if `HOME` had another value.** `v0.1.0` and `v0.1.1` only looked at `HOME`. Later versions also protect the home folder that the system has for your user, but not with the bash 5.3.20 that Homebrew installs on macOS 15. `v0.2.3` does it with that one too. On the same disk, it could only be moved if you were allowed to write in the folder that holds it, as root is. With the trash on another disk, its contents could be moved without that permission: look in the trash.
 
 ## Known limits
 

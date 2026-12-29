@@ -49,7 +49,7 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json</c
   <p>Workers register what they create as <code>disposable</code> or <code>deliverable</code>. The sweep only proposes old disposable paths inside the project; applying needs the reviewed list and still goes through <code>safe-trash</code>. If anything in a folder was added or changed after it was registered, the folder is kept, with a warning.</p>
 
   <h2>Data-loss bugs in earlier versions</h2>
-  <p>All nine are fixed in <code>v0.3.0</code>. <code>v0.2.1</code> and <code>v0.2.2</code> still have the last one, <code>v0.2.0</code> the last three and <code>v0.1.1</code> the last seven. <code>v0.1.0</code> has all of them except the one about a registration cut short: it stopped with an error there. To update, run this inside your <code>safe-trash</code> folder:</p>
+  <p>All nine are fixed in <code>v0.2.3</code>. <code>v0.2.1</code> and <code>v0.2.2</code> still have the last one, <code>v0.2.0</code> the last three and <code>v0.1.1</code> the last seven. <code>v0.1.0</code> has all of them except the one about a registration cut short: it stopped with an error there. To update, run this inside your <code>safe-trash</code> folder:</p>
   <pre><code>git fetch --tags &amp;&amp; git checkout v0.3.0</code></pre>
   <ul>
     <li><strong><code>safe-trash</code> could lose the original path.</strong> If the log could not be written (full disk, no permission), the item was still moved and reported as trashed. The file is in the trash; only the record of where it came from is missing. On Linux, also look in the <code>.trashinfo</code> file.</li>
