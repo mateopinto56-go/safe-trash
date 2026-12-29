@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # safe-trash PATH...  Move files or directories to the trash and log where each one came from. Never uses rm.
-# It takes no rm options (-rf is read as a file name) and has no restore command: find the original path in the log and move the item back.
+# safe-trash --restore PATH...  Move back what was trashed from PATH: the last item of that path that is still in the trash. Never replaces a file.
+# It takes no rm options (-rf is read as a file name). A file called --restore needs "--" before it.
 #   SAFE_TRASH_DIR  destination (default: ~/.Trash on macOS, ~/.local/share/Trash/files elsewhere)
 #   SAFE_TRASH_LOG  log file (default: <parent of SAFE_TRASH_DIR>/safe-trash.log;
 #                   on macOS with the default destination that is ~/safe-trash.log)
@@ -11,10 +12,11 @@
 # On Linux a freedesktop .trashinfo file is written for each item when the destination is a Trash "files" folder. If it cannot be written, the item is not moved.
 set -u
 unset CDPATH  # a CDPATH entry would make "cd -- dir" print or change the resolved directory
-usage="usage: safe-trash [--] <path>..."
+usage="usage: safe-trash [--restore] [--] <path>..."
 case "${1:-}" in -h|--help)
   echo "$usage"; awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
 esac
+did=moved; [ "${1:-}" = "--restore" ] && { did=restored; shift; }
 ACCOUNT=$(unset HOME BASH_ENV; "$BASH" -c 'echo ~')  # not just ~ here: after "unset HOME", the bash 5.3.20 that Homebrew has for macOS 15 still answers the HOME it started with
 [ -n "$ACCOUNT" ] || { echo "safe-trash: cannot find out the home folder of this user. Nothing was moved" >&2; exit 1; }
 if [ -z "${HOME:-}" ]; then
@@ -51,6 +53,22 @@ holds_home() {  # is "$1" a home folder, or a folder above it? Also above a syml
 }
 record() { printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" >> "$LOG"; }
 write_info() { mkdir -p -- "$(dirname -- "$info")" && printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' "$enc" "$(date +%Y-%m-%dT%H:%M:%S)" > "$info"; }
+put_back() {  # move "$abs" back from the trash: the log says where it is
+  local from to to_="" item="" x
+  if [ -e "$abs" ] || [ -L "$abs" ]; then echo "safe-trash: $abs exists, not restoring over it" >&2; return 1; fi
+  [ -e "$LOG" ] && while IFS=$'\t' read -r _ from to; do
+    [ "$from" = "$la" ] || continue
+    case "$to" in "not moved: "*|"partly moved, check both: "*|"restored: "*) continue ;; esac
+    x=${to//\\n/$'\n'}; x=${x//\\t/$'\t'}; x=${x//\\r/$'\r'}
+    for x in "$to" "$x"; do if [ -e "$x" ] || [ -L "$x" ]; then item=$x to_=$to; break; fi; done
+  done < "$LOG"
+  [ -n "$item" ] || { echo "safe-trash: nothing from $abs is in the trash, according to $LOG" >&2; return 1; }
+  mv -n -- "$item" "$abs" && { [ -e "$abs" ] || [ -L "$abs" ]; } \
+    || { echo "safe-trash: could not restore $abs, check $item" >&2; return 1; }
+  x="$(dirname -- "$(dirname -- "$item")")/info/${item##*/}.trashinfo"; [ ! -f "$x" ] || unlink "$x"
+  record "$la" "restored: $to_" || echo "safe-trash: restored, but cannot write $LOG" >&2
+  echo "restored: $abs"
+}
 fails=0; n=0
 for p in "$@"; do
   # strip trailing slashes ("dir///" -> "dir"); an all-slash path becomes empty
@@ -59,12 +77,14 @@ for p in "$@"; do
   if [ -z "$q" ] || [ "$base" = "." ] || [ "$base" = ".." ] || [ "$base" = "/" ]; then
     echo "safe-trash: refusing '$p'" >&2; fails=$((fails+1)); continue
   fi
-  if [ ! -e "$q" ] && [ ! -L "$q" ]; then echo "safe-trash: not found: $p" >&2; fails=$((fails+1)); continue; fi
+  if [ $did = moved ] && [ ! -e "$q" ] && [ ! -L "$q" ]; then echo "safe-trash: not found: $p" >&2; fails=$((fails+1)); continue; fi
   case "$q" in */*) pdir=${q%/*}; [ -n "$pdir" ] || pdir=/ ;; *) pdir=. ;; esac
   [ "$pdir" != - ] || pdir=./-  # "cd -- -" would still jump to $OLDPWD
   dir=$(cd -P -- "$pdir" && pwd -P && echo x) || { fails=$((fails+1)); continue; }
   dir=${dir%x}; dir=${dir%$'\n'}  # sentinel keeps a trailing newline in the directory name
   abs="$dir/$base"
+  la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; la=${la//$'\r'/\\r}
+  if [ $did = restored ]; then put_back || fails=$((fails+1)); continue; fi
   # any other symlink to $HOME, or to a folder above it, is just a link
   if [ "$abs" = "/" ] || is_home "$abs" || { [ ! -L "$abs" ] && holds_home "$abs"; }; then
     echo "safe-trash: refusing to trash $abs" >&2; fails=$((fails+1)); continue
@@ -81,7 +101,6 @@ for p in "$@"; do
   if [ -e "$DEST/$name" ] || [ -L "$DEST/$name" ]; then
     echo "safe-trash: $DEST/$name already exists, not moving $abs" >&2; fails=$((fails+1)); continue
   fi
-  la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; la=${la//$'\r'/\\r}
   ln_=${DEST//$'\n'/\\n}; ln_=${ln_//$'\t'/\\t}; ln_=${ln_//$'\r'/\\r}
   name_=${name//$'\n'/\\n}; name_=${name_//$'\t'/\\t}; name_=${name_//$'\r'/\\r}; ln_="$ln_/$name_"
   # record first: a file must never reach the trash without its original path written down
@@ -111,4 +130,4 @@ for p in "$@"; do
     echo "safe-trash: could not move $abs" >&2; fails=$((fails+1))
   fi
 done
-[ $fails -eq 0 ] || { echo "safe-trash: $fails not moved" >&2; exit 1; }
+[ $fails -eq 0 ] || { echo "safe-trash: $fails not $did" >&2; exit 1; }
