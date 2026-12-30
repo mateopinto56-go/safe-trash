@@ -1,4 +1,4 @@
-import json, os, platform, pwd, subprocess, sys, tempfile, time, unittest, urllib.parse
+import json, os, platform, pwd, shutil, subprocess, sys, tempfile, time, unittest, urllib.parse
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
@@ -120,6 +120,11 @@ class SafeTrash(Base):
                 with self.subTest(HOME=value, arg=str(arg)):
                     r = subprocess.run([str(BIN / "safe-trash"), str(arg)], cwd="/", env=self.env, capture_output=True, text=True)
                     self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("refusing", r.stderr); self.assertNotIn("could not move", r.stderr)
+
+    def test_nothing_is_moved_if_the_home_folder_of_the_user_is_not_known(self):
+        f = self.tmp / "a.txt"; f.write_text("x")
+        r = subprocess.run(["/no/such/bash", str(BIN / "safe-trash"), str(f)], executable=shutil.which("bash"), env=dict(self.env, HOME="/usr"), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("cannot find out the home folder", r.stderr); self.assertTrue(f.exists())
 
     def test_without_home_everything_else_is_still_moved(self):
         account = Path(pwd.getpwuid(os.getuid()).pw_dir)
