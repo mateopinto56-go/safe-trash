@@ -237,6 +237,34 @@ class SafeTrash(Base):
         finally: files.chmod(0o755)
         self.assertEqual((r.returncode, r.stdout), (1, "")); self.assertIn("something may be missing", r.stderr)
 
+    @unittest.skipIf(os.geteuid() == 0, "needs a user that file permissions stop")
+    def test_list_says_so_when_a_folder_above_does_not_let_it_in(self):
+        self.env.update(SAFE_TRASH_DIR=str(self.tmp / "one" / "two" / "trash" / "files"))
+        f = self.tmp / "a.txt"; f.write_text("x"); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        for locked in (self.tmp / "one" / "two" / "trash", self.tmp / "one"):
+            locked.chmod(0)
+            try: r = self.run_cmd(BIN / "safe-trash", "--list")
+            finally: locked.chmod(0o755)
+            self.assertEqual((r.returncode, r.stdout), (1, "")); self.assertIn(f"cannot look inside {locked}", r.stderr)
+        self.assertIn(str(f), self.run_cmd(BIN / "safe-trash", "--list").stdout)
+
+    def test_list_ends_well_when_nobody_reads_the_rest(self):
+        files = [self.tmp / f"{n}.txt" for n in range(13)]
+        for f in files: f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", *files).returncode, 0)
+        self.assertEqual(self.nobody_reads(BIN / "safe-trash", "--list"), 0)
+
+    @unittest.skipUnless(os.path.exists("/dev/full"), "needs /dev/full")
+    def test_list_fails_when_the_disk_is_full(self):
+        f = self.tmp / "a.txt"; f.write_text("x"); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        with open("/dev/full", "w") as full: r = subprocess.run([str(BIN / "safe-trash"), "--list"], env=self.env, stdout=full, stderr=subprocess.PIPE)
+        self.assertEqual(r.returncode, 1)
+
+    @unittest.skipIf(os.geteuid() == 0, "needs a user that file permissions stop")
+    def test_the_exit_code_is_the_same_when_nobody_reads_and_the_log_cannot_be_written(self):
+        f = self.tmp / "a.txt"; f.write_text("x"); log = self.tmp / "log"; log.touch(); log.chmod(0o400); self.env["SAFE_TRASH_LOG"] = str(log)
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 1); self.assertEqual(self.nobody_reads(BIN / "safe-trash", f), 1); self.assertTrue(f.exists())
+
     def test_a_file_called_list_can_still_be_moved_and_restored(self):
         work = self.tmp / "work"; work.mkdir(); (work / "--list").write_text("y")
         r = subprocess.run([str(BIN / "safe-trash"), "--", "--list"], cwd=work, env=self.env, capture_output=True, text=True)

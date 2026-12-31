@@ -20,9 +20,10 @@ usage="usage: safe-trash [--restore] [--] <path>... | safe-trash --list"
 case "${1:-}" in -h|--help)
   echo "$usage"; awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
 esac
+trap "" PIPE  # when nobody reads any more (| head -1), a message that cannot be written stops nothing
 did=moved; case "${1:-}" in --restore) did=restored; shift ;; --list) did=listed; shift ;; esac
-# in a subshell: when nobody reads any more (| head -1) only that one ends, and the rest of the paths are still moved
-echo() { (trap "" PIPE; builtin echo "$@" 2>/dev/null); }
+# in a subshell: what it could not write goes away with it
+echo() { (builtin echo "$@" 2>/dev/null); }
 ACCOUNT=$(unset HOME BASH_ENV; "$BASH" -c 'echo ~')  # not just ~ here: after "unset HOME", the bash 5.3.20 that Homebrew has for macOS 15 still answers the HOME it started with
 [ -n "$ACCOUNT" ] || { echo "safe-trash: cannot find out the home folder of this user. Nothing was moved" >&2; exit 1; }
 if [ -z "${HOME:-}" ]; then
@@ -38,13 +39,20 @@ case "$DEST" in /*) ;; *) DEST=$PWD/$DEST ;; esac  # the log has to make sense f
 LOG="${SAFE_TRASH_LOG:-$(dirname -- "$DEST")/safe-trash.log}"
 if [ $did = listed ]; then
   [ $# -eq 0 ] || { echo "$usage" >&2; exit 2; }
+  for d in "$LOG" "$DEST"; do  # behind a folder that does not let us in, everything seems not to be there
+    while [ ! -e "$d" ]; do
+      d=$(dirname -- "$d"); [ ! -e "$d" ] || [ -x "$d" ] || { echo "safe-trash: cannot look inside $d" >&2; exit 1; }
+    done
+  done
   [ -e "$LOG" ] || exit 0  # nothing has been moved yet
   [ -r "$LOG" ] || { echo "safe-trash: cannot read $LOG" >&2; exit 1; }
+  (trap - PIPE  # here it ends when nobody reads any more: 141. A full disk is another error
   while IFS=$'\t' read -r when from to || [ -n "$to" ]; do
     case "$to" in "not moved: "*|"restored: "*|"partly moved, check both: "*) continue ;; esac
     case "${to##*/}" in [0-9]*-[0-9]*-[0-9]*-[0-9]*-*) ;; *) continue ;; esac  # a line cut short can name the trash itself
-    if [ -e "$to" ] || [ -L "$to" ]; then printf '%s\t%s\n' "$when" "$from"; fi
-  done < "$LOG"
+    if [ -e "$to" ] || [ -L "$to" ]; then printf '%s\t%s\n' "$when" "$from" || exit 1; fi
+  done < "$LOG")
+  case $? in 0|141) ;; *) exit 1 ;; esac
   # without permission nothing seems to be there: say so, instead of showing an empty list
   [ ! -e "$DEST" ] || ls -f "$DEST" >/dev/null 2>&1 || { echo "safe-trash: cannot read $DEST, so something may be missing from the list" >&2; exit 1; }
   exit 0
