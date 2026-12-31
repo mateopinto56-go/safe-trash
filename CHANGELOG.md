@@ -2,7 +2,7 @@
 
 What changed in each release, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
-## [v0.4.0](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.4.0) - 2026-12-31
+## [v0.4.0](https://github.com/mateopinto56-go/safe-trash/releases/tag/v0.4.0) - 2027-01-01
 
 `safe-trash --list` names what is still in the trash, for when you do not remember the path that `--restore` needs. One thing changes for scripts: to move a file called `--list` to the trash, put `--` before it.
 
