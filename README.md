@@ -7,6 +7,7 @@ English | [Español](README.es.md)
 ![A terminal: safe-trash moves the folder build and the file old.log to the trash, both show up there, and it refuses to move the home folder.](docs/demo.svg)
 
 - To get something back, run `safe-trash --restore <path>` with the path it had. It moves back the last item of that path that is still in the trash, and never replaces a file.
+- If you do not remember the path, `safe-trash --list` names what is still in the trash: the time (UTC) and the path it had, the last one at the end.
 - It does not intercept `rm`: only what goes through `safe-trash` can be recovered. Tell your script or worker so: "use `safe-trash <path>` instead of `rm`".
 - It takes paths only, not `rm` options such as `-rf`.
 
@@ -40,6 +41,13 @@ Settings are optional: `SAFE_TRASH_DIR` is the folder where things go and `SAFE_
 
 ```sh
 safe-trash build/ old.log
+safe-trash --list
+safe-trash --restore old.log
+```
+
+The second tool, in a project of yours:
+
+```sh
 ownership-sweep register ./myproject ./myproject/tmp --owner worker-1 --kind disposable
 ownership-sweep sweep ./myproject --days 7 --json proposals.json
 ```
@@ -57,10 +65,11 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 - It moves files or directories to the trash instead of deleting them, with unique names and a log line per item. Default log: `~/safe-trash.log` on macOS, `~/.local/share/Trash/safe-trash.log` on Linux.
 - On Linux it also writes a `.trashinfo` file. If the log line or that file cannot be written, the item stays where it is.
 - Symlinks are moved as links.
+- `--list` reads the log, so it does not name what reached the trash in another way. It also leaves out an item with a line break, a tab or a carriage return in its name.
 - It refuses `/`, `.`, `..`, empty names, `$HOME` and any folder that holds `$HOME` (also with trailing slashes).
 - The home folder that the system has for your user is protected in the same way, whatever `HOME` says, and it is used when `HOME` is empty or not set, as in some scheduled jobs. If there is none either, nothing is moved.
-- Names starting with `-` are handled safely.
-- Exit codes: `0` everything was moved, `1` something was not, `2` no path given.
+- Names starting with `-` are handled safely. To move a file called `--list` or `--restore`, put `--` before it.
+- Exit codes: `0` everything was moved, `1` something was not, `2` no path given. `--list` ends with `1` if it cannot read the log or the trash.
 
 ## What `ownership-sweep` does
 

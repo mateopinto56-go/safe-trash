@@ -17,10 +17,18 @@ the list was made by v0.1.0 or v0.1.1, which did not say when each path was regi
 kept with a warning, and so is every folder that holds it: register the path again, once it is
 finished, to accept its current contents. Entries made by a version that did not record this are kept too.
 """
-import argparse, json, mmap, os, re, stat, subprocess, sys, time
+import argparse, builtins, json, mmap, os, re, stat, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+def print(*text, file=None):
+    """The usual one, but when nobody reads any more (| head -1) the rest of the list is still applied."""
+    file = file or sys.stdout
+    try:
+        builtins.print(*text, file=file, flush=True)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), file.fileno())
 
 def ledger(project):
     return Path(project) / ".ledger" / "ownership.jsonl"

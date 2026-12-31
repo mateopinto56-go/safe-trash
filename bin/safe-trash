@@ -2,7 +2,10 @@
 # safe-trash PATH...  Move files or directories to the trash and log where each one came from. Never uses rm.
 # safe-trash --restore PATH...  Move back what was trashed from PATH: the last item of that path that is still in the trash. Never replaces a file.
 #   It says no, and where to look, if only a part of the item may have reached the trash, or if the path has a line break, a tab or \n, \t or \r in it: the log writes those the same way.
-# It takes no rm options (-rf is read as a file name). A file called --restore needs "--" before it.
+# safe-trash --list  Name what is still in the trash, the last one at the end: the time (UTC), a tab and the path it had.
+#   It reads the log. An item with a line break, a tab or a carriage return in its name is not listed.
+#   If the trash cannot be read, it says so and exits 1.
+# It takes no rm options (-rf is read as a file name). A file called --restore or --list needs "--" before it.
 #   SAFE_TRASH_DIR  destination (default: ~/.Trash on macOS, ~/.local/share/Trash/files elsewhere)
 #   SAFE_TRASH_LOG  log file (default: <parent of SAFE_TRASH_DIR>/safe-trash.log;
 #                   on macOS with the default destination that is ~/safe-trash.log)
@@ -13,11 +16,13 @@
 # On Linux a freedesktop .trashinfo file is written for each item when the destination is a Trash "files" folder. If it cannot be written, the item is not moved.
 set -u
 unset CDPATH  # a CDPATH entry would make "cd -- dir" print or change the resolved directory
-usage="usage: safe-trash [--restore] [--] <path>..."
+usage="usage: safe-trash [--restore] [--] <path>... | safe-trash --list"
 case "${1:-}" in -h|--help)
   echo "$usage"; awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
 esac
-did=moved; [ "${1:-}" = "--restore" ] && { did=restored; shift; }
+did=moved; case "${1:-}" in --restore) did=restored; shift ;; --list) did=listed; shift ;; esac
+# in a subshell: when nobody reads any more (| head -1) only that one ends, and the rest of the paths are still moved
+echo() { (trap "" PIPE; builtin echo "$@" 2>/dev/null); }
 ACCOUNT=$(unset HOME BASH_ENV; "$BASH" -c 'echo ~')  # not just ~ here: after "unset HOME", the bash 5.3.20 that Homebrew has for macOS 15 still answers the HOME it started with
 [ -n "$ACCOUNT" ] || { echo "safe-trash: cannot find out the home folder of this user. Nothing was moved" >&2; exit 1; }
 if [ -z "${HOME:-}" ]; then
@@ -31,6 +36,19 @@ elif [ "$(uname)" = "Darwin" ]; then DEST="$HOME/.Trash"
 else DEST="$HOME/.local/share/Trash/files"; fi
 case "$DEST" in /*) ;; *) DEST=$PWD/$DEST ;; esac  # the log has to make sense from any folder
 LOG="${SAFE_TRASH_LOG:-$(dirname -- "$DEST")/safe-trash.log}"
+if [ $did = listed ]; then
+  [ $# -eq 0 ] || { echo "$usage" >&2; exit 2; }
+  [ -e "$LOG" ] || exit 0  # nothing has been moved yet
+  [ -r "$LOG" ] || { echo "safe-trash: cannot read $LOG" >&2; exit 1; }
+  while IFS=$'\t' read -r when from to || [ -n "$to" ]; do
+    case "$to" in "not moved: "*|"restored: "*|"partly moved, check both: "*) continue ;; esac
+    case "${to##*/}" in [0-9]*-[0-9]*-[0-9]*-[0-9]*-*) ;; *) continue ;; esac  # a line cut short can name the trash itself
+    if [ -e "$to" ] || [ -L "$to" ]; then printf '%s\t%s\n' "$when" "$from"; fi
+  done < "$LOG"
+  # without permission nothing seems to be there: say so, instead of showing an empty list
+  [ ! -e "$DEST" ] || ls -f "$DEST" >/dev/null 2>&1 || { echo "safe-trash: cannot read $DEST, so something may be missing from the list" >&2; exit 1; }
+  exit 0
+fi
 [ "${1:-}" = "--" ] && shift
 [ $# -eq 0 ] && { echo "$usage" >&2; exit 2; }
 mkdir -p -- "$DEST" "$(dirname -- "$LOG")" || exit 1
@@ -82,6 +100,7 @@ put_back() {  # move "$abs" back from the trash: the log says where it is
   x="$(dirname -- "$(dirname -- "$item")")/info/${item##*/}.trashinfo"; [ ! -f "$x" ] || unlink "$x"
   record "$la" "restored: $item" || echo "safe-trash: restored, but cannot write $LOG" >&2
   echo "restored: $abs"
+  return 0  # also when nobody reads it
 }
 fails=0; n=0
 for p in "$@"; do
@@ -94,7 +113,8 @@ for p in "$@"; do
   if [ $did = moved ] && [ ! -e "$q" ] && [ ! -L "$q" ]; then echo "safe-trash: not found: $p" >&2; fails=$((fails+1)); continue; fi
   case "$q" in */*) pdir=${q%/*}; [ -n "$pdir" ] || pdir=/ ;; *) pdir=. ;; esac
   [ "$pdir" != - ] || pdir=./-  # "cd -- -" would still jump to $OLDPWD
-  dir=$(cd -P -- "$pdir" && pwd -P && echo x) || { fails=$((fails+1)); continue; }
+  dir=$(cd -P -- "$pdir" 2>/dev/null && pwd -P && echo x) \
+    || { echo "safe-trash: the folder of $p is not there or cannot be opened: restore it or create it first" >&2; fails=$((fails+1)); continue; }
   dir=${dir%x}; dir=${dir%$'\n'}  # sentinel keeps a trailing newline in the directory name
   abs="$dir/$base"
   la=${abs//$'\n'/\\n}; la=${la//$'\t'/\\t}; la=${la//$'\r'/\\r}
