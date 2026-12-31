@@ -2,16 +2,15 @@
 
 # safe-trash
 
-`safe-trash` mueve archivos y carpetas a la papelera en vez de borrarlos y apunta de dónde salió cada uno. Está pensado para scripts y procesos automáticos. Una segunda herramienta, `ownership-sweep`, ayuda a limpiar archivos antiguos que un proceso registró como desechables.
+`safe-trash` mueve archivos y carpetas a la papelera en vez de borrarlos y apunta de dónde salió cada uno. Está pensado para scripts y procesos automáticos.
 
 ![Una terminal: safe-trash mueve la carpeta build y el archivo old.log a la papelera, los dos aparecen allí, y se niega a mover la carpeta personal.](docs/demo.svg)
 
-No intercepta `rm`: solo se puede recuperar lo que pasa por `safe-trash`. Díselo a tu script o proceso: «usa `safe-trash <ruta>` en vez de `rm`».
+- Para recuperar algo, usa `safe-trash --restore <ruta>` con la ruta que tenía. Devuelve lo último de esa ruta que siga en la papelera y nunca reemplaza un archivo.
+- No intercepta `rm`: solo se puede recuperar lo que pasa por `safe-trash`. Díselo a tu script o proceso: «usa `safe-trash <ruta>` en vez de `rm`».
+- Solo acepta rutas, no opciones de `rm` como `-rf`.
 
-`safe-trash` solo acepta rutas, no opciones de `rm` como `-rf`. No hay un comando para restaurar: para recuperar algo, busca su ruta original en el registro y devuélvelo a su sitio.
-
-- `bin/safe-trash`: mueve archivos o carpetas a la papelera en vez de borrarlos. Nombres únicos, una línea de registro por elemento (registro por defecto: `~/safe-trash.log` en macOS, `~/.local/share/Trash/safe-trash.log` en Linux), un archivo `.trashinfo` en Linux (si no se puede escribir la línea del registro o ese archivo, el elemento se queda en su sitio), los enlaces simbólicos se mueven como enlaces y rechaza `/`, `.`, `..`, nombres vacíos, `$HOME` y cualquier carpeta que contenga `$HOME` (también con barras finales). La carpeta personal que el sistema tiene para tu usuario se protege igual, diga lo que diga `HOME`, y se usa si `HOME` está vacío o sin definir, como en algunas tareas programadas. Si tampoco la hay, no se mueve nada. Los nombres que empiezan por `-` se tratan con seguridad. Códigos de salida: `0` se movió todo, `1` algo no se movió, `2` no diste ninguna ruta.
-- `bin/ownership-sweep`: cada proceso registra lo que crea (`disposable` o `deliverable`). El barrido solo *propone* rutas desechables antiguas dentro del proyecto; aplicar exige una lista revisada y pasa por `safe-trash`.
+Una segunda herramienta, `ownership-sweep`, ayuda a limpiar archivos antiguos que un proceso registró como desechables.
 
 Sitio de documentación: <https://mateopinto56-go.github.io/safe-trash/>
 
@@ -53,6 +52,20 @@ ownership-sweep sweep ./myproject --days 7 --apply --only-list proposals.json
 
 `build/`, `old.log` y `./myproject` son marcadores de tus propias rutas. `sweep` solo propone entradas desechables registradas hace más de `--days` días: justo después de `register`, `--days 7` escribe una lista vacía (`[]`) en `proposals.json` y no imprime nada. Para probarlo con algo recién registrado, usa `--days 0` en las dos órdenes `sweep`.
 
+## Lo que hace `safe-trash`
+
+- Mueve archivos o carpetas a la papelera en vez de borrarlos, con nombres únicos y una línea de registro por elemento. Registro por defecto: `~/safe-trash.log` en macOS, `~/.local/share/Trash/safe-trash.log` en Linux.
+- En Linux escribe además un archivo `.trashinfo`. Si no se puede escribir la línea del registro o ese archivo, el elemento se queda en su sitio.
+- Los enlaces simbólicos se mueven como enlaces.
+- Rechaza `/`, `.`, `..`, nombres vacíos, `$HOME` y cualquier carpeta que contenga `$HOME` (también con barras finales).
+- La carpeta personal que el sistema tiene para tu usuario se protege igual, diga lo que diga `HOME`, y se usa si `HOME` está vacío o sin definir, como en algunas tareas programadas. Si tampoco la hay, no se mueve nada.
+- Los nombres que empiezan por `-` se tratan con seguridad.
+- Códigos de salida: `0` se movió todo, `1` algo no se movió, `2` no diste ninguna ruta.
+
+## Lo que hace `ownership-sweep`
+
+Cada proceso registra lo que crea (`disposable` o `deliverable`). El barrido solo *propone* rutas desechables antiguas dentro del proyecto; aplicar exige una lista revisada y pasa por `safe-trash`.
+
 ## Un caso real
 
 En enero de 2015 una persona contó que, tras mover su carpeta de Steam en Linux, [Steam borró todos los archivos que eran suyos](https://github.com/ValveSoftware/steam-for-linux/issues/3671), también los del disco externo con las copias. El programa ejecutaba `rm -rf "$STEAMROOT/"*`, y con esa variable vacía la terminal lee `/*`.
@@ -61,7 +74,7 @@ Con `safe-trash "$STEAMROOT/"*` la terminal seguiría convirtiendo `/*` en todas
 
 ## Fallos con pérdida de datos en versiones anteriores
 
-Son ocho, y la `v0.2.0` todavía tiene los dos últimos. La `v0.1.1` tiene los seis últimos. La `v0.1.0` los tiene todos menos el del registro a medias: ahí se paraba con un error. Actualiza a la `v0.2.1` o posterior.
+Son nueve. La `v0.2.1` y la `v0.2.2` todavía tienen el último, la `v0.2.0` los tres últimos y la `v0.1.1` los siete últimos. La `v0.1.0` los tiene todos menos el del registro a medias: ahí se paraba con un error. Actualiza a la `v0.2.3` o posterior.
 
 - **`safe-trash` podía perder la ruta de origen.** Si no se podía escribir el registro (disco lleno, sin permiso), el elemento iba igual a la papelera y se daba por bueno. El archivo está en la papelera; solo falta saber de dónde venía. En Linux, mira también el archivo `.trashinfo`. Para listar lo que no tiene origen anotado, pon tus rutas en las dos variables (en Linux: `$HOME/.local/share/Trash/files` y `$HOME/.local/share/Trash/safe-trash.log`):
 
@@ -86,9 +99,19 @@ Son ocho, y la `v0.2.0` todavía tiene los dos últimos. La `v0.1.1` tiene los s
 
 - **`ownership-sweep sweep --json` podía sustituir el `.ledger`.** Si el archivo que recibía `--json` era un `.ledger/ownership.jsonl`, o un enlace a él, la lista se escribía encima y la salida era 0. Se perdían todos sus registros, también los que protegían entregables. Ahora `--json` rechaza cualquier archivo que tenga registros, se llame como se llame, con salida 2, y no escribe nada. Si te pasó, registra todo otra vez, también los entregables.
 
+- **`safe-trash` podía llevarse tu carpeta personal si `HOME` tenía otro valor.** La `v0.1.0` y la `v0.1.1` solo miraban `HOME`. Las siguientes protegen también la carpeta personal que el sistema tiene para tu usuario, pero no con el bash 5.3.20 que Homebrew instala en macOS 15. La `v0.2.3` lo hace también con ese. En el mismo disco, solo se podía mover si tenías permiso para escribir en la carpeta que la contiene, como lo tiene root. Con la papelera en otro disco, su contenido podía irse sin ese permiso: mira en la papelera.
+
 ## Límites conocidos
 
-Registra una ruta cuando esté terminada: si un proceso sigue escribiendo en ella, `sweep` la conserva hasta que la registres de nuevo, y su antigüedad cuenta desde ese momento. Revisa el contenido de cada carpeta antes de aplicar una lista; abrirla en Finder puede añadir un `.DS_Store`, que cuenta como un cambio. `sweep --apply` vuelve a mirar justo antes de cada movimiento: si una ruta cambió, o se registró algo mientras tanto, la conserva. También conserva una ruta que se registró otra vez después de hacer la lista, salvo que hayas escrito la lista a mano con rutas sueltas. Conserva además las rutas de una lista hecha con la `v0.1.0` o la `v0.1.1`, que no dice cuándo se registraron. Si algo de la lista se conserva por estos motivos, la salida es 1. También es 1 si `safe-trash` no pudo mover algo. De cualquier otra ruta de la lista que no se mueve solo se avisa, con el motivo, y la salida es 0: por ejemplo, ya había cambiado antes de empezar `--apply`, no está registrada, ya no está ahí, se registró hace menos de `--days` días o algo de dentro no está en la lista. `ownership-sweep` todavía puede llevarse algo que quieres cuando:
+- Registra una ruta cuando esté terminada: si un proceso sigue escribiendo en ella, `sweep` la conserva hasta que la registres de nuevo, y su antigüedad cuenta desde ese momento.
+- Revisa el contenido de cada carpeta antes de aplicar una lista; abrirla en Finder puede añadir un `.DS_Store`, que cuenta como un cambio.
+- `sweep --apply` vuelve a mirar justo antes de cada movimiento: si una ruta cambió, o se registró algo mientras tanto, la conserva.
+- También conserva una ruta que se registró otra vez después de hacer la lista, salvo que hayas escrito la lista a mano con rutas sueltas.
+- Conserva además las rutas de una lista hecha con la `v0.1.0` o la `v0.1.1`, que no dice cuándo se registraron.
+- Si algo de la lista se conserva por estos motivos, la salida es 1. También es 1 si `safe-trash` no pudo mover algo.
+- De cualquier otra ruta de la lista que no se mueve solo se avisa, con el motivo, y la salida es 0: por ejemplo, ya había cambiado antes de empezar `--apply`, no está registrada, ya no está ahí, se registró hace menos de `--days` días o algo de dentro no está en la lista.
+
+`ownership-sweep` todavía puede llevarse algo que quieres cuando:
 
 - ya estaba dentro de la carpeta cuando se registró como desechable: todo cuenta como registrado, lo hiciera quien lo hiciera, también si está registrado solo en el `.ledger` de un subproyecto;
 - el registro del `.ledger` que lo marca como entregable o reciente está dañado: un registro dañado se salta con un aviso, los demás se usan, también los de la misma línea, y la salida sigue siendo 0. Si el daño dejó bytes que no son texto, `sweep` se para y sale con 1. Una línea que empieza por otra cosa, como una que comentaste a mano, se salta entera. Si otro de los registros anota la carpeta que lo contiene, la carpeta puede salir propuesta;

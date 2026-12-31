@@ -126,6 +126,79 @@ class SafeTrash(Base):
         r = subprocess.run(["/no/such/bash", str(BIN / "safe-trash"), str(f)], executable=shutil.which("bash"), env=dict(self.env, HOME="/usr"), capture_output=True, text=True)
         self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("cannot find out the home folder", r.stderr); self.assertTrue(f.exists())
 
+    def restore(self, *paths, cwd=None):
+        return subprocess.run([str(BIN / "safe-trash"), "--restore", *map(str, paths)], cwd=cwd or self.tmp, env=self.env, capture_output=True, text=True)
+
+    def test_restore_brings_back_what_was_trashed(self):
+        d = self.tmp / "place"; d.mkdir(); names = ("with space", "-rf", "--restore", "back\\slash", "jos\u00e9", "x" * 250)
+        for name in names: (d / name).write_bytes(name.encode())
+        (d / "folder").mkdir(); (d / "folder" / "in").write_text("in"); (d / "link").symlink_to("no/where")
+        paths = [d / name for name in (*names, "folder", "link")]
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", "--", *paths).returncode, 0); self.assertEqual(list(d.iterdir()), [])
+        r = self.restore(*paths[:-2], f"{d}/folder/", d / "link")
+        self.assertEqual((r.returncode, r.stderr), (0, "")); self.assertEqual(r.stdout.count("restored: "), len(paths))
+        for name in names: self.assertEqual((d / name).read_bytes(), name.encode())
+        self.assertEqual((d / "folder" / "in").read_text(), "in"); self.assertEqual(os.readlink(d / "link"), "no/where")
+        self.assertEqual(list((self.tmp / "trash" / "files").iterdir()), [])
+
+    def test_restore_takes_the_last_one_and_never_replaces_a_file(self):
+        f = self.tmp / "a.txt"
+        for text in ("one", "two"): f.write_text(text); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        f.write_text("three"); r = self.restore("a.txt")
+        self.assertEqual(r.returncode, 1); self.assertIn("exists, not restoring over it", r.stderr); self.assertEqual(f.read_text(), "three")
+        for text in ("two", "one"):
+            f.unlink(); r = self.restore("a.txt"); self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(f.read_text(), text)
+        f.unlink(); r = self.restore("a.txt")
+        self.assertEqual(r.returncode, 1); self.assertIn("is not where the log put it", r.stderr); self.assertIn("1 not restored", r.stderr)
+
+    def test_restore_moves_nothing_else(self):
+        f = self.tmp / "a.txt"; f.write_text("x")
+        self.assertEqual(subprocess.run([str(BIN / "safe-trash"), str(f)], env=self.fake_tool("mv", "exit 1"), capture_output=True).returncode, 1)
+        f.unlink(); line = (self.tmp / "trash" / "safe-trash.log").read_text().splitlines()[-1].split("\t")[2]; self.assertTrue(line.startswith("not moved: "))
+        mine = self.tmp / line; mine.parent.mkdir(parents=True); mine.write_text("mine")  # a file with the name that the log line would have as a path
+        r = self.restore(f); self.assertEqual(r.returncode, 1, r.stdout); self.assertEqual(mine.read_text(), "mine"); self.assertFalse(f.exists())
+        self.assertEqual(self.restore().returncode, 2)
+
+    def test_restore_does_not_guess_between_paths_that_the_log_writes_the_same(self):
+        for name in ("new\nline", "new\\nline", "tab\\tcr"):
+            f = self.tmp / name; f.write_text(name); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+            r = self.restore(f); self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("for more than one path", r.stderr); self.assertFalse(f.exists())
+
+    def test_restore_says_no_to_what_may_be_only_a_part(self):
+        f = self.tmp / "a.txt"; f.write_text("all")
+        for end, code in (("exit 1", 1), ("kill -TERM $PPID; exit 1", 130)):  # a copy to another disk that fails half way, or is stopped
+            f.write_text("all"); env = self.fake_tool("mv", 'printf a > "$4"; ' + end)
+            self.assertEqual(subprocess.run([str(BIN / "safe-trash"), str(f)], env=env, capture_output=True).returncode, code)
+            f.unlink(); r = self.restore(f); self.assertEqual(r.returncode, 1, r.stdout); self.assertIn("only a part", r.stderr); self.assertFalse(f.exists())
+
+    def test_restore_is_not_done_if_mv_leaves_the_item_where_it_was(self):
+        f = self.tmp / "a.txt"; f.write_text("x"); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        # another program takes the path first, with a file (mv -n exits 0 on macOS) or with a folder (mv goes into it)
+        for body in ('mkdir "$4"; exec /bin/mv "$@"', 'echo other > "$4"; exit 0'):
+            r = subprocess.run([str(BIN / "safe-trash"), "--restore", str(f)], env=self.fake_tool("mv", body), capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout), (1, "")); self.assertIn("check both", r.stderr); self.assertNotIn("restored: ", (self.tmp / "trash" / "safe-trash.log").read_text())
+            if f.is_dir(): item = next(f.iterdir()); item.rename(self.tmp / "trash" / "files" / item.name); f.rmdir()
+
+    def test_restore_with_a_log_whose_last_line_was_cut(self):
+        f = self.tmp / "a.txt"; log = self.tmp / "trash" / "safe-trash.log"
+        for text in ("one", "two"): f.write_text(text); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        log.write_text(log.read_text().rstrip("\n")); r = self.restore(f)
+        self.assertEqual((r.returncode, f.read_text()), (0, "two"), r.stderr); self.assertEqual(len(log.read_text().splitlines()), 3)
+        f.unlink(); files = self.tmp / "trash" / "files"; log.write_text(f"2026-12-29T00:00:00Z\t{f.resolve()}\t{files}")  # cut before the name
+        r = self.restore(f); self.assertEqual(r.returncode, 1, r.stdout); self.assertTrue(files.is_dir()); self.assertFalse(f.exists())
+        log.unlink(); r = self.restore(f); self.assertEqual(r.returncode, 1); self.assertIn("cannot read", r.stderr)
+
+    def test_restore_from_another_folder_when_the_trash_is_a_relative_path(self):
+        f = self.tmp / "a.txt"; f.write_text("x"); self.env.update(SAFE_TRASH_DIR="bin/files", SAFE_TRASH_LOG=str(self.tmp / "log"))
+        self.assertEqual(subprocess.run([str(BIN / "safe-trash"), "a.txt"], cwd=self.tmp, env=self.env, capture_output=True).returncode, 0)
+        (self.tmp / "other").mkdir(); r = self.restore(f, cwd=self.tmp / "other"); self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(f.read_text(), "x")
+
+    def test_restore_also_drops_the_trashinfo(self):
+        f = self.tmp / "a.txt"; f.write_text("x"); files = self.tmp / "Trash" / "files"; self.env["SAFE_TRASH_DIR"] = str(files)
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        info = files.parent / "info" / (next(files.iterdir()).name + ".trashinfo"); info.parent.mkdir(exist_ok=True); info.touch()  # macOS writes none
+        self.assertEqual(self.restore(f).returncode, 0); self.assertTrue(f.exists()); self.assertFalse(info.exists())
+
     def test_without_home_everything_else_is_still_moved(self):
         account = Path(pwd.getpwuid(os.getuid()).pw_dir)
         for value in ("", None, "/nonexistent") if account.is_dir() else ("/nonexistent",):
