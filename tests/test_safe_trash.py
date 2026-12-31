@@ -621,6 +621,44 @@ class Sweep(Base):
             self.assertEqual(r.returncode, 2, days + r.stdout)
             self.assertIn("--days", r.stderr)
 
+    def test_without_days_the_limit_is_seven_days(self):
+        proj = self.tmp / "proj"; proj.mkdir(); led = proj / ".ledger" / "ownership.jsonl"
+        week = 7 * 86400
+        for age, proposed in ((week + 3, ["s.txt"]), (week - 60, [])):
+            with self.subTest(age=age):
+                (proj / "s.txt").write_text("x"); led.exists() and led.write_text("")
+                self.run_cmd(BIN / "ownership-sweep", "register", proj, proj / "s.txt", "--owner", "w", "--kind", "disposable")
+                led.write_text(json.dumps(dict(json.loads(led.read_text()), ts=time.time() - age)) + "\n")
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj)
+                self.assertEqual((r.returncode, [Path(p["path"]).name for p in json.loads(r.stdout)]), (0, proposed), r.stderr)
+
+    def test_of_two_registrations_at_the_same_time_the_last_line_wins(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "s.txt").write_text("x"); led = proj / ".ledger" / "ownership.jsonl"
+        self.propose(proj, (proj / "s.txt", "disposable"))
+        first = json.loads(led.read_text())
+        for kinds, proposed in ((("disposable", "deliverable"), 0), (("deliverable", "disposable"), 1)):
+            with self.subTest(kinds):
+                led.write_text("".join(json.dumps(dict(first, kind=k)) + "\n" for k in kinds))
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+                self.assertEqual(len(json.loads(r.stdout)), proposed, r.stderr)
+
+    def test_record_with_one_field_missing_or_of_the_wrong_kind_is_skipped(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "s.txt").write_text("x"); led = proj / ".ledger" / "ownership.jsonl"
+        self.propose(proj, (proj / "s.txt", "disposable"))
+        good = json.loads(led.read_text())
+        without = lambda key: {k: v for k, v in good.items() if k != key}
+        for bad in (without("path"), without("kind"), without("ts"), dict(good, path=5), dict(good, ts="1"), [], [good], "text", 5, None):
+            with self.subTest(bad):
+                led.write_text(json.dumps(bad) + "\n")
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "[]\n", "skipping a damaged record on ledger line 1: missing path, kind or ts\n"))
+
+    def test_the_note_is_kept(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "s.txt").write_text("x"); led = proj / ".ledger" / "ownership.jsonl"
+        for extra, note in ((("--note", "from the build"), "from the build"), ((), "")):
+            self.run_cmd(BIN / "ownership-sweep", "register", proj, proj / "s.txt", "--owner", "w", "--kind", "disposable", *extra)
+            self.assertEqual(json.loads(led.read_text().splitlines()[-1])["note"], note)
+
     def test_sourcing_the_example_config_exports_the_variables(self):
         cfg = BIN.parent / "examples" / "config.example.env"
         r = subprocess.run(["bash", "-c", '. "$1" && env', "bash", str(cfg)], env={"HOME": str(self.tmp), "PATH": os.environ["PATH"]}, capture_output=True, text=True)
