@@ -232,10 +232,12 @@ class SafeTrash(Base):
     @unittest.skipIf(os.geteuid() == 0, "needs a user that file permissions stop")
     def test_list_says_so_when_the_trash_cannot_be_read(self):
         f = self.tmp / "a.txt"; f.write_text("x"); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
-        files = self.tmp / "trash" / "files"; files.chmod(0)
-        try: r = self.run_cmd(BIN / "safe-trash", "--list")
-        finally: files.chmod(0o755)
-        self.assertEqual((r.returncode, r.stdout), (1, "")); self.assertIn("something may be missing", r.stderr)
+        files = self.tmp / "trash" / "files"
+        for mode in (0, 0o644):  # with 644 its names can be read, but not whether they are still there
+            files.chmod(mode)
+            try: r = self.run_cmd(BIN / "safe-trash", "--list")
+            finally: files.chmod(0o755)
+            self.assertEqual((r.returncode, r.stdout), (1, "")); self.assertIn("something may be missing", r.stderr)
 
     @unittest.skipIf(os.geteuid() == 0, "needs a user that file permissions stop")
     def test_list_says_so_when_a_folder_above_does_not_let_it_in(self):
@@ -253,12 +255,14 @@ class SafeTrash(Base):
         for f in files: f.write_text("x")
         self.assertEqual(self.run_cmd(BIN / "safe-trash", *files).returncode, 0)
         self.assertEqual(self.nobody_reads(BIN / "safe-trash", "--list"), 0)
+        ignored = ("bash", "-c", 'trap "" PIPE; exec "$@"', "_")  # as some launchers do
+        self.assertEqual(self.nobody_reads(*ignored, BIN / "safe-trash", "--list"), 0)
 
     @unittest.skipUnless(os.path.exists("/dev/full"), "needs /dev/full")
     def test_list_fails_when_the_disk_is_full(self):
         f = self.tmp / "a.txt"; f.write_text("x"); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
         with open("/dev/full", "w") as full: r = subprocess.run([str(BIN / "safe-trash"), "--list"], env=self.env, stdout=full, stderr=subprocess.PIPE)
-        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.returncode, 1); self.assertIn(b"cannot write the list: No space left", r.stderr)
 
     @unittest.skipIf(os.geteuid() == 0, "needs a user that file permissions stop")
     def test_the_exit_code_is_the_same_when_nobody_reads_and_the_log_cannot_be_written(self):
@@ -820,6 +824,11 @@ class Sweep(Base):
         lst.write_text(json.dumps(["never registered", *json.loads(lst.read_text())]))
         self.assertEqual(self.nobody_reads(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst), 0)
         self.assertEqual([f.name for f in files if f.exists()], [])
+
+    def test_the_exit_code_is_the_same_when_nobody_reads_the_error(self):
+        sweep = (BIN / "ownership-sweep", "sweep", self.tmp)
+        for args in ((BIN / "ownership-sweep",), (BIN / "ownership-sweep", "--help"), (*sweep, "--apply"), (*sweep, "--apply", "--only-list", self.tmp / "none")):
+            with self.subTest(args[1:]): self.assertEqual(self.nobody_reads(*args), self.run_cmd(*args).returncode)
 
     def test_path_registered_again_after_the_list_was_made_is_kept(self):
         proj = self.tmp / "proj"; sub = proj / "tmp" / "sub"; sub.mkdir(parents=True)

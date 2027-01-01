@@ -46,15 +46,18 @@ if [ $did = listed ]; then
   done
   [ -e "$LOG" ] || exit 0  # nothing has been moved yet
   [ -r "$LOG" ] || { echo "safe-trash: cannot read $LOG" >&2; exit 1; }
-  (trap - PIPE  # here it ends when nobody reads any more: 141. A full disk is another error
+  exec 3>&1
   while IFS=$'\t' read -r when from to || [ -n "$to" ]; do
     case "$to" in "not moved: "*|"restored: "*|"partly moved, check both: "*) continue ;; esac
     case "${to##*/}" in [0-9]*-[0-9]*-[0-9]*-[0-9]*-*) ;; *) continue ;; esac  # a line cut short can name the trash itself
-    if [ -e "$to" ] || [ -L "$to" ]; then printf '%s\t%s\n' "$when" "$from" || exit 1; fi
-  done < "$LOG")
-  case $? in 0|141) ;; *) exit 1 ;; esac
+    if [ -e "$to" ] || [ -L "$to" ]; then
+      printf '%s\t%s\n' "$when" "$from" 2>/dev/null && continue
+      why=$(LC_ALL=C; printf '\n' 2>&1 >&3)  # again, to know why: that nobody reads any more is a good end, a full disk is not
+      case "$why" in *"Broken pipe"*) break ;; *) echo "safe-trash: cannot write the list: ${why##*: }" >&2; exit 1 ;; esac
+    fi
+  done < "$LOG"
   # without permission nothing seems to be there: say so, instead of showing an empty list
-  [ ! -e "$DEST" ] || ls -f "$DEST" >/dev/null 2>&1 || { echo "safe-trash: cannot read $DEST, so something may be missing from the list" >&2; exit 1; }
+  [ ! -e "$DEST" ] || { [ -x "$DEST" ] && ls -f "$DEST" >/dev/null 2>&1; } || { echo "safe-trash: cannot read $DEST, so something may be missing from the list" >&2; exit 1; }
   exit 0
 fi
 [ "${1:-}" = "--" ] && shift

@@ -7,7 +7,7 @@ What changed in each release, newest first. Versions follow [Semantic Versioning
 `safe-trash --list` names what is still in the trash, for when you do not remember the path that `--restore` needs. One thing changes for scripts: to move a file called `--list` to the trash, put `--` before it.
 
 - New: `safe-trash --list` writes one line for each item that is still in the trash, the last one at the end: the time (UTC), a tab and the path it had. It reads the log, so it does not name what reached the trash in another way. It also leaves out an item with a line break, a tab or a carriage return in its name.
-- When nobody read the rest of the output (`2>&1 | head -1`), `safe-trash` stopped in the middle and the next paths stayed where they were. `ownership-sweep sweep --apply` could stop too, or say that it had failed to move something that was already in the trash. Now both go on to the end, and the exit code is the one they would have without the pipe.
+- When nobody read the rest of the output (`2>&1 | head -1`), `safe-trash` stopped in the middle and the next paths stayed where they were. `ownership-sweep sweep --apply` could stop too, or say that it had failed to move something that was already in the trash. Now both go on to the end, and the exit code is the one they would have without the pipe. That includes the help and the errors of `ownership-sweep`, which ended with 120.
 - `safe-trash --restore` of a file whose folder is not there gave an error of bash with a line number. Now it says that the folder has to be restored or created first.
 - The page shows how to install with uv, and a short command such as `safe-trash --restore` is no longer cut in two lines on a phone.
 
