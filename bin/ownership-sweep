@@ -17,10 +17,22 @@ the list was made by v0.1.0 or v0.1.1, which did not say when each path was regi
 kept with a warning, and so is every folder that holds it: register the path again, once it is
 finished, to accept its current contents. Entries made by a version that did not record this are kept too.
 """
-import argparse, json, mmap, os, re, stat, subprocess, sys, time
+import argparse, builtins, json, mmap, os, re, stat, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+def print(*text, file=None, end="\n"):
+    """The usual one, but when nobody reads any more (| head -1) the rest of the list is still applied."""
+    file = file or sys.stdout
+    try:
+        builtins.print(*text, file=file, end=end, flush=True)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), file.fileno())
+
+class Parser(argparse.ArgumentParser):
+    def _print_message(self, message, file=None):  # the help and the usage, with the print above
+        if message: print(message, end="", file=file or sys.stderr)
 
 def ledger(project):
     return Path(project) / ".ledger" / "ownership.jsonl"
@@ -367,7 +379,7 @@ def sweep(a):
         print(out)
 
 def main():
-    ap = argparse.ArgumentParser(description=HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = Parser(description=HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("register")
     r.add_argument("project"); r.add_argument("path")
@@ -387,4 +399,10 @@ def main():
         raise
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as stop:  # Python ends with 120 when it cannot write its last message
+        if isinstance(stop.code, str):
+            print(stop.code, file=sys.stderr)
+            stop.code = 1
+        raise

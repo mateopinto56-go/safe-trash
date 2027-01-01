@@ -11,6 +11,12 @@ class Base(unittest.TestCase):
     def run_cmd(self, *args):
         return subprocess.run([str(a) for a in args], env=self.env, capture_output=True, text=True, errors="surrogateescape")
 
+    def nobody_reads(self, *args):
+        """Run it when nobody reads its output or its errors any more, as after 2>&1 | head -1."""
+        r, w = os.pipe(); os.close(r)
+        try: return subprocess.run([str(a) for a in args], env=self.env, stdout=w, stderr=w).returncode
+        finally: os.close(w)
+
     def fake_tool(self, name, body):
         d = self.tmp / "fake"; d.mkdir(exist_ok=True)
         (d / name).write_text("#!/bin/sh\n" + body + "\n"); (d / name).chmod(0o755)
@@ -198,6 +204,85 @@ class SafeTrash(Base):
         self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
         info = files.parent / "info" / (next(files.iterdir()).name + ".trashinfo"); info.parent.mkdir(exist_ok=True); info.touch()  # macOS writes none
         self.assertEqual(self.restore(f).returncode, 0); self.assertTrue(f.exists()); self.assertFalse(info.exists())
+
+    def test_restore_says_so_when_the_folder_is_not_there(self):
+        f = self.tmp / "folder" / "a.txt"; f.parent.mkdir(); f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f, f.parent).returncode, 0)
+        r = self.restore(f)
+        self.assertEqual((r.returncode, r.stdout), (1, "")); self.assertIn(f"the folder of {f} is not there", r.stderr); self.assertNotIn("line ", r.stderr)
+        self.assertEqual(self.restore(f.parent, f).returncode, 0); self.assertEqual(f.read_text(), "x")
+
+    def test_list_names_what_is_still_in_the_trash(self):
+        show = lambda: self.run_cmd(BIN / "safe-trash", "--list")
+        self.assertEqual((show().returncode, show().stdout, show().stderr), (0, "", "")); self.assertFalse((self.tmp / "trash").exists())
+        d = self.tmp.resolve() / "place"; d.mkdir()
+        files = [d / n for n in ("a b.txt", "back", "ca\u00f1a", "gone", "again", "not moved", "li\nne")]
+        for f in files: f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", *files[:5], files[6]).returncode, 0)
+        files[4].write_text("y"); self.assertEqual(self.run_cmd(BIN / "safe-trash", files[4]).returncode, 0)
+        self.assertEqual(self.restore(files[1]).returncode, 0)
+        next((self.tmp / "trash" / "files").glob("*-gone")).rename(self.tmp / "elsewhere")  # it is not in the trash any more
+        self.assertEqual(subprocess.run([str(BIN / "safe-trash"), str(files[5])], env=self.fake_tool("mv", "exit 1"), capture_output=True).returncode, 1)
+        r = show(); self.assertEqual((r.returncode, r.stderr), (0, ""))
+        rows = [line.split("\t") for line in r.stdout.splitlines()]
+        self.assertEqual([path for _, path in rows], [str(f) for f in (files[0], files[2], files[4], files[4])])
+        for when, _ in rows: self.assertRegex(when, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", "--list", files[0]).returncode, 2)
+
+    @unittest.skipIf(os.geteuid() == 0, "needs a user that file permissions stop")
+    def test_list_says_so_when_the_trash_cannot_be_read(self):
+        f = self.tmp / "a.txt"; f.write_text("x"); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        files = self.tmp / "trash" / "files"
+        for mode in (0, 0o644):  # with 644 its names can be read, but not whether they are still there
+            files.chmod(mode)
+            try: r = self.run_cmd(BIN / "safe-trash", "--list")
+            finally: files.chmod(0o755)
+            self.assertEqual((r.returncode, r.stdout), (1, "")); self.assertIn("something may be missing", r.stderr)
+
+    @unittest.skipIf(os.geteuid() == 0, "needs a user that file permissions stop")
+    def test_list_says_so_when_a_folder_above_does_not_let_it_in(self):
+        self.env.update(SAFE_TRASH_DIR=str(self.tmp / "one" / "two" / "trash" / "files"))
+        f = self.tmp / "a.txt"; f.write_text("x"); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        for locked in (self.tmp / "one" / "two" / "trash", self.tmp / "one"):
+            locked.chmod(0)
+            try: r = self.run_cmd(BIN / "safe-trash", "--list")
+            finally: locked.chmod(0o755)
+            self.assertEqual((r.returncode, r.stdout), (1, "")); self.assertIn(f"cannot look inside {locked}", r.stderr)
+        self.assertIn(str(f), self.run_cmd(BIN / "safe-trash", "--list").stdout)
+
+    def test_list_ends_well_when_nobody_reads_the_rest(self):
+        files = [self.tmp / f"{n}.txt" for n in range(13)]
+        for f in files: f.write_text("x")
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", *files).returncode, 0)
+        self.assertEqual(self.nobody_reads(BIN / "safe-trash", "--list"), 0)
+        ignored = ("bash", "-c", 'trap "" PIPE; exec "$@"', "_")  # as some launchers do
+        self.assertEqual(self.nobody_reads(*ignored, BIN / "safe-trash", "--list"), 0)
+
+    @unittest.skipUnless(os.path.exists("/dev/full"), "needs /dev/full")
+    def test_list_fails_when_the_disk_is_full(self):
+        f = self.tmp / "a.txt"; f.write_text("x"); self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 0)
+        with open("/dev/full", "w") as full: r = subprocess.run([str(BIN / "safe-trash"), "--list"], env=self.env, stdout=full, stderr=subprocess.PIPE)
+        self.assertEqual(r.returncode, 1); self.assertIn(b"cannot write the list: No space left", r.stderr)
+
+    @unittest.skipIf(os.geteuid() == 0, "needs a user that file permissions stop")
+    def test_the_exit_code_is_the_same_when_nobody_reads_and_the_log_cannot_be_written(self):
+        f = self.tmp / "a.txt"; f.write_text("x"); log = self.tmp / "log"; log.touch(); log.chmod(0o400); self.env["SAFE_TRASH_LOG"] = str(log)
+        self.assertEqual(self.run_cmd(BIN / "safe-trash", f).returncode, 1); self.assertEqual(self.nobody_reads(BIN / "safe-trash", f), 1); self.assertTrue(f.exists())
+
+    def test_a_file_called_list_can_still_be_moved_and_restored(self):
+        work = self.tmp / "work"; work.mkdir(); (work / "--list").write_text("y")
+        r = subprocess.run([str(BIN / "safe-trash"), "--", "--list"], cwd=work, env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertFalse((work / "--list").exists())
+        r = self.restore("--list", cwd=work); self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual((work / "--list").read_text(), "y")
+
+    def test_everything_is_moved_when_nobody_reads_the_output(self):
+        files = [self.tmp / n for n in ("a", "b", "c")]
+        for f in files: f.write_text(f.name)
+        self.assertEqual(self.nobody_reads(BIN / "safe-trash", *files), 0); self.assertEqual([f.name for f in files if f.exists()], [])
+        self.assertEqual(self.nobody_reads(BIN / "safe-trash", "--restore", self.tmp / "never", *files), 1)
+        self.assertEqual([f.read_text() for f in files], ["a", "b", "c"])
+        self.assertEqual(self.nobody_reads(BIN / "safe-trash", "--restore", files[0]), 1)  # it is there already
+        self.assertEqual(self.nobody_reads(BIN / "safe-trash", files[0]), 0); self.assertEqual(self.nobody_reads(BIN / "safe-trash", "--restore", files[0]), 0)
 
     def test_without_home_everything_else_is_still_moved(self):
         account = Path(pwd.getpwuid(os.getuid()).pw_dir)
@@ -621,6 +706,44 @@ class Sweep(Base):
             self.assertEqual(r.returncode, 2, days + r.stdout)
             self.assertIn("--days", r.stderr)
 
+    def test_without_days_the_limit_is_seven_days(self):
+        proj = self.tmp / "proj"; proj.mkdir(); led = proj / ".ledger" / "ownership.jsonl"
+        week = 7 * 86400
+        for age, proposed in ((week + 3, ["s.txt"]), (week - 60, [])):
+            with self.subTest(age=age):
+                (proj / "s.txt").write_text("x"); led.exists() and led.write_text("")
+                self.run_cmd(BIN / "ownership-sweep", "register", proj, proj / "s.txt", "--owner", "w", "--kind", "disposable")
+                led.write_text(json.dumps(dict(json.loads(led.read_text()), ts=time.time() - age)) + "\n")
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj)
+                self.assertEqual((r.returncode, [Path(p["path"]).name for p in json.loads(r.stdout)]), (0, proposed), r.stderr)
+
+    def test_of_two_registrations_at_the_same_time_the_last_line_wins(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "s.txt").write_text("x"); led = proj / ".ledger" / "ownership.jsonl"
+        self.propose(proj, (proj / "s.txt", "disposable"))
+        first = json.loads(led.read_text())
+        for kinds, proposed in ((("disposable", "deliverable"), 0), (("deliverable", "disposable"), 1)):
+            with self.subTest(kinds):
+                led.write_text("".join(json.dumps(dict(first, kind=k)) + "\n" for k in kinds))
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+                self.assertEqual(len(json.loads(r.stdout)), proposed, r.stderr)
+
+    def test_record_with_one_field_missing_or_of_the_wrong_kind_is_skipped(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "s.txt").write_text("x"); led = proj / ".ledger" / "ownership.jsonl"
+        self.propose(proj, (proj / "s.txt", "disposable"))
+        good = json.loads(led.read_text())
+        without = lambda key: {k: v for k, v in good.items() if k != key}
+        for bad in (without("path"), without("kind"), without("ts"), dict(good, path=5), dict(good, ts="1"), [], [good], "text", 5, None):
+            with self.subTest(bad):
+                led.write_text(json.dumps(bad) + "\n")
+                r = self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0")
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "[]\n", "skipping a damaged record on ledger line 1: missing path, kind or ts\n"))
+
+    def test_the_note_is_kept(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "s.txt").write_text("x"); led = proj / ".ledger" / "ownership.jsonl"
+        for extra, note in ((("--note", "from the build"), "from the build"), ((), "")):
+            self.run_cmd(BIN / "ownership-sweep", "register", proj, proj / "s.txt", "--owner", "w", "--kind", "disposable", *extra)
+            self.assertEqual(json.loads(led.read_text().splitlines()[-1])["note"], note)
+
     def test_sourcing_the_example_config_exports_the_variables(self):
         cfg = BIN.parent / "examples" / "config.example.env"
         r = subprocess.run(["bash", "-c", '. "$1" && env', "bash", str(cfg)], env={"HOME": str(self.tmp), "PATH": os.environ["PATH"]}, capture_output=True, text=True)
@@ -691,6 +814,21 @@ class Sweep(Base):
         sub("file added", lambda proj, two: f'echo mine > "{two}/human.txt"')
         sub("file edited", lambda proj, two: f'echo mine > "{two}/a.log"')
         sub("registered as deliverable", lambda proj, two: f'"{BIN}/ownership-sweep" register "{proj}" "{two}/a.log" --owner w --kind deliverable')
+
+    def test_the_whole_list_is_applied_when_nobody_reads_the_output(self):
+        proj = self.tmp / "proj"; proj.mkdir(); files = [proj / n for n in ("a", "b", "c")]
+        for f in files:
+            f.write_text("x"); self.assertEqual(self.run_cmd(BIN / "ownership-sweep", "register", proj, f, "--owner", "w", "--kind", "disposable").returncode, 0)
+        lst = self.tmp / "l.json"; lst.write_text(self.run_cmd(BIN / "ownership-sweep", "sweep", proj, "--days", "0").stdout)
+        self.assertEqual(self.nobody_reads(BIN / "ownership-sweep", "sweep", proj, "--days", "0"), 0)
+        lst.write_text(json.dumps(["never registered", *json.loads(lst.read_text())]))
+        self.assertEqual(self.nobody_reads(BIN / "ownership-sweep", "sweep", proj, "--days", "0", "--apply", "--only-list", lst), 0)
+        self.assertEqual([f.name for f in files if f.exists()], [])
+
+    def test_the_exit_code_is_the_same_when_nobody_reads_the_error(self):
+        sweep = (BIN / "ownership-sweep", "sweep", self.tmp)
+        for args in ((BIN / "ownership-sweep",), (BIN / "ownership-sweep", "--help"), (*sweep, "--apply"), (*sweep, "--apply", "--only-list", self.tmp / "none")):
+            with self.subTest(args[1:]): self.assertEqual(self.nobody_reads(*args), self.run_cmd(*args).returncode)
 
     def test_path_registered_again_after_the_list_was_made_is_kept(self):
         proj = self.tmp / "proj"; sub = proj / "tmp" / "sub"; sub.mkdir(parents=True)
@@ -942,6 +1080,20 @@ class Sweep(Base):
         got = self.propose(proj, (proj / "hops", "disposable"), (proj / "first", "disposable"),
                            (proj / "first" / "report.txt", "deliverable"))
         self.assertEqual(got, [])
+
+    def test_a_long_chain_of_symlinks_is_followed_to_its_end(self):
+        """40 links in a row, as many as Linux follows. The folder with the real file has to stay."""
+        proj = self.tmp / "proj"; (proj / "real").mkdir(parents=True); (proj / "hops").mkdir(); (proj / "real" / "report.txt").write_text("x")
+        for i in range(1, 40): (proj / "hops" / str(i)).symlink_to(str(i - 1) if i > 1 else "../real/report.txt")
+        (proj / "final").symlink_to("hops/39")
+        self.assertEqual(self.propose(proj, (proj / "real", "disposable"), (proj / "final", "deliverable")), [])
+
+    def test_symlinks_that_lead_to_each_other_do_not_hang_it(self):
+        proj = self.tmp / "proj"; proj.mkdir(); (proj / "a").symlink_to("b"); (proj / "b").symlink_to("a"); (proj / "old").write_text("x")
+        for p, kind in (("a", "deliverable"), ("old", "disposable")):
+            subprocess.run([str(BIN / "ownership-sweep"), "register", str(proj), str(proj / p), "--owner", "w", "--kind", kind], env=self.env, check=True, capture_output=True)
+        r = subprocess.run([str(BIN / "ownership-sweep"), "sweep", str(proj), "--days", "0"], env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, [Path(p["path"]).name for p in json.loads(r.stdout)]), (0, ["old"]), r.stderr)
 
     def test_link_inside_a_deliverable_folder_is_kept_through_symlinks(self):
         proj = self.tmp / "proj"; (proj / "build").mkdir(parents=True); (proj / "dist").mkdir()
