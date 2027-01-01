@@ -20,6 +20,7 @@
   h1 { font-size: 2.4rem; line-height: 1.1; margin: 0 0 .5rem; letter-spacing: -.02em; }
   h2 { font-size: 1.15rem; margin: 2.5rem 0 .5rem; }
   .lede { color: var(--muted); font-size: 1.15rem; margin: 0 0 2rem; }
+  img { display: block; max-width: 100%; height: auto; }
   pre, code { font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
   pre { background: var(--code); padding: 1rem; overflow-x: auto; border-radius: 6px; }
   code { background: var(--code); padding: .1em .3em; border-radius: 4px; }
@@ -35,6 +36,7 @@
 <main>
   <h1>safe-trash</h1>
   <p class="lede">Recoverable deletion for scripts and automated workers. Files go to the trash, never to <code>rm</code>, with a log of where each one came from. <code>safe-trash --list</code> names what is still there, and <code>safe-trash --restore</code> moves an item back to its place.</p>
+  <img src="demo.svg" width="780" height="377" alt="A terminal: safe-trash moves the folder build and the file old.log to the trash, both show up there, and it refuses to move the home folder.">
 
   <h2>Install</h2>
   <p>With <a href="https://docs.astral.sh/uv/">uv</a>, one command puts both tools on your PATH:</p>
